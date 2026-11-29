@@ -13,7 +13,7 @@ on:
           - "4"
         default: "3"
   push:
-    branches: [main, fix/genesis-controller-port-bits, feature/remember-rom-location, feature/audio-settings-and-icon, fix/quit-to-title-build210, fix/persist-game-options-and-gameplay-pause, fix/portable-settings-and-gameplay-pause, feature/imgui-level-builder-foundation, feature/level-builder-standalone-game-screen, feature/level-builder-maker-ui-vdp, feature/native-two-player-entity-refactor, feature/scalable-local-coop-slots]
+    branches: [main, fix/genesis-controller-port-bits, feature/remember-rom-location, feature/audio-settings-and-icon, fix/quit-to-title-build210, fix/persist-game-options-and-gameplay-pause, fix/portable-settings-and-gameplay-pause, feature/imgui-level-builder-foundation, feature/level-builder-standalone-game-screen, feature/level-builder-maker-ui-vdp, feature/native-two-player-entity-refactor, feature/scalable-local-coop-slots, feature/gpu-renderer-verify]
     paths:
       - '.github/workflows/build-windows.yml'
       - 'build-overrides/**'
@@ -240,6 +240,32 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The native local co-op patch failed Python syntax validation.' }
           python $patch $env:MEGATURRICAN_PROJECT
           if ($LASTEXITCODE -ne 0) { throw 'Installing the guarded native local co-op actor failed.' }
+
+      - name: Install GPU VDP renderer (disabled by default)
+        env:
+          MT_GPU_REQUIRED: "1"
+        shell: pwsh
+        run: |
+          $payloadDir = Join-Path $PWD 'build-overrides/gpu-payload'
+          $parts = @('part-00.b64', 'part-01.b64', 'part-02.b64', 'part-03.b64')
+          $encodedParts = foreach ($part in $parts) {
+            $partPath = Join-Path $payloadDir $part
+            if (-not (Test-Path -LiteralPath $partPath)) { throw "Missing GPU renderer payload part: $part" }
+            (Get-Content -LiteralPath $partPath -Raw).Trim()
+          }
+          $compressed = [Convert]::FromBase64String(($encodedParts -join ''))
+          $inputStream = [System.IO.MemoryStream]::new($compressed)
+          $outputPath = Join-Path $env:RUNNER_TEMP 'patch-gpu-renderer.py'
+          $outputStream = [System.IO.File]::Create($outputPath)
+          $gzipStream = [System.IO.Compression.GZipStream]::new($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          try { $gzipStream.CopyTo($outputStream) } finally { $gzipStream.Dispose(); $outputStream.Dispose(); $inputStream.Dispose() }
+          python -m py_compile $outputPath
+          if ($LASTEXITCODE -ne 0) { throw 'GPU renderer installer failed Python syntax validation.' }
+          python $outputPath $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the optional GPU VDP renderer failed.' }
+          python $outputPath --verify $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'GPU VDP renderer post-install verification failed.' }
+          Write-Host 'GPU VDP renderer is installed; runtime default remains OFF.'
 
       - name: Generate built-in Maker sprite descriptor index
         shell: pwsh
