@@ -107,6 +107,9 @@ static int reborn_title_logo_visible(void) {
 }
 static uint32_t native_pause_backdrop[320*240];
 static uint32_t native_title_options_backdrop[320*240];
+static void native_title_options_save(void) { memcpy(native_title_options_backdrop, vdp.fb, sizeof native_title_options_backdrop); }
+static void native_title_options_restore(void) { memcpy(vdp.fb, native_title_options_backdrop, sizeof native_title_options_backdrop); }
+static void native_pause_save(void) { memcpy(native_pause_backdrop, vdp.fb, sizeof native_pause_backdrop); }
 static void native_menu_draw_frame(const uint32_t *backdrop) {
     int w=vdp.width?vdp.width:320,h=vdp.height?vdp.height:224;
     memcpy(vdp.fb,backdrop,sizeof native_pause_backdrop);
@@ -166,6 +169,8 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("uint32_t fb[480 * 240]",h)
             self.assertIn("md_vdp_frame_row(int y)",h)
             self.assertIn("md_vdp_frame_full_row(int y)",h)
+            self.assertIn("md_vdp_copy_frame(uint32_t *dst, const uint32_t *src)",h)
+            self.assertIn("md_vdp_restore_frame(uint32_t *dst, const uint32_t *src)",h)
 
     def test_all_menu_and_title_pixels_use_centered_widescreen_stride(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -178,6 +183,9 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("native_pause_backdrop[480 * 240]",s)
             self.assertIn("native_title_options_backdrop[480 * 240]",s)
             self.assertIn("md_vdp_frame_full_row(y)",s)
+            self.assertIn("md_vdp_copy_frame(native_title_options_backdrop, vdp.fb)",s)
+            self.assertIn("md_vdp_restore_frame(vdp.fb, native_title_options_backdrop)",s)
+            self.assertIn("md_vdp_restore_frame(vdp.fb, backdrop)",s)
 
     def test_title_and_intro_stay_4_3_until_gameplay_hud_is_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
