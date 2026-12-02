@@ -195,6 +195,8 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("native_title_gameplay_hud_visible()",s)
             self.assertIn("ws_target_margin = 0;",s)
             self.assertIn("void md_ws_begin_frame(void)",s)
+            self.assertIn("(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h",s)
+            self.assertIn("4.0/3.0;",s)
 
     def test_preserves_sdl_renderer_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
