@@ -48,7 +48,7 @@ static void shade(int w,int h){
         for(int x=0;x<w;x++) d[x]=s[x];
     }
 }
-static int reborn_intro_logo(void) {
+static int reborn_title_logo_visible(void) {
     int y0=0, y1=100;
     int x0=vdp.width/24, x1=vdp.width-vdp.width/24;
     for(int y=y0;y<y1;y+=1) for(int x=x0;x<x1;x+=1) {
