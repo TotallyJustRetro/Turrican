@@ -547,7 +547,7 @@ def patch_sdl(path: Path) -> bool:
             s = s[:st] + fn2 + s[en:]
             changed = True
 
-    aspect_re = re.compile(r"\\(cfg\\.aspect\\s*==\\s*3\\)\\s*\\?\\s*\\(double\\)\\s*tw\\s*/\\s*h")
+    aspect_re = re.compile(r"\(cfg\.aspect\s*==\s*3\)\s*\?\s*\(double\)\s*tw\s*/\s*h")
     s, n = aspect_re.subn("(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h", s, count=1)
     changed |= bool(n)
     if not n and "(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h" not in s:
