@@ -35,8 +35,8 @@ jobs:
 
       - name: Validate camera patch and run focused tests
         run: |
-          python -m py_compile build-overrides/patch-gpu-widescreen-camera.py
-          python -m unittest discover -s tests -p test_gpu_widescreen_camera.py -v
+          python -m py_compile build-overrides/patch-gpu-widescreen-camera.py build-overrides/patch-genesis-widescreen-baseline.py
+          python -m unittest discover -s tests -p "test_*widescreen*.py" -v
 
   renderer-tests:
     name: Renderer, glue, and original-VDP parity
