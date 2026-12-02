@@ -141,7 +141,13 @@ jobs:
           if (-not (Test-Path -LiteralPath $configPath)) { throw 'config.ini is missing.' }
           $configText = Get-Content -LiteralPath $configPath -Raw
           if ($configText -notmatch '(?m)^aspect=') { throw 'config.ini has no active aspect setting to update.' }
-          $configText = [regex]::Replace($configText, '(?m)^aspect=.*
+          $configLines = Get-Content -LiteralPath $configPath
+          $configLines = $configLines -replace '^aspect=.*', 'aspect=3'
+          Set-Content -LiteralPath $configPath -Value $configLines -Encoding UTF8
+          if (-not ((Get-Content -LiteralPath $configPath) -contains 'aspect=3')) { throw 'Could not set test build to WIDESCREEN aspect mode 3.' }
+          Write-Host 'Experimental widescreen build default: Aspect = WIDESCREEN (3), GPU mode remains OFF.'
+
+      - name: Set up Python for build patches
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
