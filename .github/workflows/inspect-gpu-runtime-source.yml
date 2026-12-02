@@ -1,0 +1,144 @@
+name: Inspect GPU runtime source (encrypted artifact)
+
+on:
+  push:
+    branches:
+      - feature/gpu-widescreen-source-inspect
+
+permissions:
+  contents: read
+
+jobs:
+  export-runtime-source:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source and patch installers
+        uses: actions/checkout@v4
+
+      - name: Verify source bundle and secret
+        shell: pwsh
+        env:
+          MEGATURRICAN_SOURCE_KEY: ${{ secrets.MEGATURRICAN_SOURCE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MEGATURRICAN_SOURCE_KEY)) {
+            throw 'Missing MEGATURRICAN_SOURCE_KEY.'
+          }
+          if (-not (Test-Path 'MegaTurrican_Windows_Build_Kit.zip.enc')) {
+            throw 'Encrypted Windows source bundle is missing.'
+          }
+
+      - name: Install OpenSSL
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-openssl
+
+      - name: Decrypt and extract the original source bundle
+        shell: msys2 {0}
+        env:
+          MEGATURRICAN_SOURCE_KEY: ${{ secrets.MEGATURRICAN_SOURCE_KEY }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256 \
+            -in MegaTurrican_Windows_Build_Kit.zip.enc \
+            -out MegaTurrican_Windows_Build_Kit.zip \
+            -pass env:MEGATURRICAN_SOURCE_KEY
+          test -s MegaTurrican_Windows_Build_Kit.zip
+
+      - name: Apply the existing Genesis GPU renderer installer
+        shell: pwsh
+        run: |
+          $destination = Join-Path $PWD '_inspect-source'
+          Expand-Archive -LiteralPath (Join-Path $PWD 'MegaTurrican_Windows_Build_Kit.zip') -DestinationPath $destination -Force
+          $project = Join-Path $destination 'MegaTurrican_Windows_Build_Kit'
+          if (-not (Test-Path (Join-Path $project 'runtime'))) { throw 'Runtime source directory is missing.' }
+
+          $payloadDir = Join-Path $PWD 'build-overrides/gpu-payload'
+          $parts = @('part-00.b64', 'part-01.b64', 'part-02.b64', 'part-03.b64')
+          $encoded = foreach ($part in $parts) {
+            $partPath = Join-Path $payloadDir $part
+            if (-not (Test-Path $partPath)) { throw "Missing GPU payload part: $part" }
+            (Get-Content -LiteralPath $partPath -Raw).Trim()
+          }
+          $bytes = [Convert]::FromBase64String(($encoded -join ''))
+          $inputStream = [System.IO.MemoryStream]::new($bytes)
+          $outputPath = Join-Path $env:RUNNER_TEMP 'patch-gpu-renderer.py'
+          $outputStream = [System.IO.File]::Create($outputPath)
+          $gzipStream = [System.IO.Compression.GZipStream]::new($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          try { $gzipStream.CopyTo($outputStream) } finally { $gzipStream.Dispose(); $outputStream.Dispose(); $inputStream.Dispose() }
+
+          python -m py_compile $outputPath
+          if ($LASTEXITCODE -ne 0) { throw 'GPU installer syntax validation failed.' }
+          python $outputPath $project
+          if ($LASTEXITCODE -ne 0) { throw 'GPU renderer installation failed.' }
+          python $outputPath --verify $project
+          if ($LASTEXITCODE -ne 0) { throw 'GPU renderer verification failed.' }
+
+          "INSPECT_PROJECT=$project" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Collect only shareable runtime and launcher source
+        shell: pwsh
+        run: |
+          $project = $env:INSPECT_PROJECT
+          $exportRoot = Join-Path $env:RUNNER_TEMP 'source-export'
+          New-Item -ItemType Directory -Force -Path $exportRoot | Out-Null
+
+          $allowed = @('.c', '.h', '.cpp', '.hpp', '.glsl', '.vert', '.frag', '.js', '.json', '.css', '.html', '.ini', '.txt', '.py')
+          $excludedNames = @('recomp_gen.c')
+          $files = Get-ChildItem -LiteralPath $project -Recurse -File | Where-Object {
+            $allowed -contains $_.Extension.ToLowerInvariant() -and
+            $excludedNames -notcontains $_.Name -and
+            ($_.FullName -match '[\\/]runtime[\\/]' -or $_.FullName -match '[\\/]launcher[\\/]' -or $_.FullName -match '[\\/]config\.ini$')
+          }
+          foreach ($file in $files) {
+            $relative = $file.FullName.Substring($project.Length).TrimStart('\','/')
+            $target = Join-Path $exportRoot $relative
+            New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target
+          }
+          if (-not (Get-ChildItem -LiteralPath $exportRoot -Recurse -File)) { throw 'No runtime source files were collected.' }
+
+          $pub = @'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA4Pla8r6Q/60wZYnS1AUC
+TfWtGpFjsBb8yxjAp2cb2JVpgLCSw5E/wv64eEp9l61QvAXwT81bHp7tYX5D4Q/Y
+aVCEb47UkD0Eusd3aYDZGnH84sXnMCmCRDwaH/KkVO//sDNP9cP7Bz7Q2QSAN3FO
+U2pqPODE3sKWsw+H/jtq1MTmUcF6AIZ83hv9QHcahmKubkoXA09R79n2mM3p5Crr
+ZCR5cbtsCekW4gsg39gGjCKa981VXZs+hMQ3x/d6FlTdacYziVMwUxVLuLQzuU9x
+AEWpIAx2SS9tzrjz5L+n9dhMasP8/b55+Uobu+ZP99xg+QBjbLwWJO0LxjDUde+M
+ic24QbgKlYOtfrXnjUh92YXzmqThT/3wBVoXLT+EgJIHZpwUl1C98EiV7HndwxWj
+doZYRDBKN09KJPOVpgi1c97ovfnUfwuwku9dZeezth2FakVIz3/7CkIW5tRpWWkf
+IYQY1/qFBcGle6PAmyfRn7nChGXOYUGaw+b3GyaQiQ9JAgMBAAE=
+-----END PUBLIC KEY-----
+'@
+          $pubPath = Join-Path $env:RUNNER_TEMP 'inspect-public.pem'
+          [System.IO.File]::WriteAllText($pubPath, $pub, [System.Text.Encoding]::ASCII)
+
+          Compress-Archive -Path (Join-Path $exportRoot '*') -DestinationPath (Join-Path $env:RUNNER_TEMP 'runtime-source.zip') -CompressionLevel Optimal
+
+      - name: Encrypt runtime source for this session only
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          openssl rand -out "$temp/session-aes.key" 32
+          openssl enc -aes-256-cbc -salt -pbkdf2 \
+            -in "$temp/runtime-source.zip" \
+            -out "$temp/runtime-source.zip.enc" \
+            -pass file:"$temp/session-aes.key"
+          openssl pkeyutl -encrypt -pubin -inkey "$temp/inspect-public.pem" \
+            -in "$temp/session-aes.key" -out "$temp/session-aes.key.enc" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+          rm -f "$temp/session-aes.key" "$temp/runtime-source.zip"
+
+      - name: Upload short-lived encrypted source artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-runtime-source-encrypted
+          path: |
+            ${{ runner.temp }}/runtime-source.zip.enc
+            ${{ runner.temp }}/session-aes.key.enc
+          if-no-files-found: error
+          retention-days: 1
