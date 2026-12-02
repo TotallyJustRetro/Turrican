@@ -165,7 +165,7 @@ def patch_sdl(path: Path) -> bool:
             raise ValueError("Reborn title probe x-range anchor not found")
         indent = indent_match.group(1)
         xline = indent_match.group(0).strip()
-        title = title.replace(indent_match.group(0), xline + "\n" + indent + "int stride=vdp.width+g_ws_margin*2;", 1)
+        title = title.replace(indent_match.group(0), indent + xline + "\n" + indent + "int stride=vdp.width+g_ws_margin*2;", 1)
         title = title.replace(probe_old, probe_new, 1)
         s = s[:title_start] + title + s[title_end:]
         changed = True
