@@ -33,6 +33,7 @@ void bus_wr16(uint32_t a, uint16_t v){ a &= 0xFFFFFF;
         self.assertTrue(changed)
         self.assertIsNone(module.verify(updated))
         self.assertEqual(updated.count("FFBC94"), 1)
+        self.assertNotIn("v = (uint16_t)((int16_t)v - g_ws_margin)", updated)
     def test_upgrades_previous_p1_only_hook(self):
         previous = self.source.replace(
             "  if(a >= 0xC00000",
@@ -43,6 +44,7 @@ void bus_wr16(uint32_t a, uint16_t v){ a &= 0xFFFFFF;
         self.assertIsNone(module.verify(updated))
         self.assertIn("if (md_coop_p2_active) return;", updated)
         self.assertNotIn("!md_coop_p2_active &&", updated)
+        self.assertNotIn("v = (uint16_t)((int16_t)v - g_ws_margin)", updated)
 
     def test_idempotent(self):
         first, _ = module.transform(self.source)
@@ -55,20 +57,19 @@ void bus_wr16(uint32_t a, uint16_t v){ a &= 0xFFFFFF;
     def test_rejects_ambiguous_bus_function(self):
         with self.assertRaisesRegex(ValueError, "expected one bus_wr16"):
             module.transform(self.source + "void bus_wr16(uint32_t a, uint16_t v){}\n")
-    def test_p1_camera_is_shifted_and_p2_writes_are_discarded(self):
-        def bus_write(value, address, margin, p2):
-            if address in (0xFFBC94, 0xFFBC96):
-                if p2:
-                    return None
-                if margin > 0:
-                    return (value - margin) & 0xFFFF
+    def test_p1_world_values_stay_unchanged_and_p2_shared_camera_writes_are_discarded(self):
+        def bus_write(value, address, p2):
+            if address in (0xFFBC94, 0xFFBC96) and p2:
+                return None
             return value & 0xFFFF
-        self.assertEqual(bus_write(100, 0xFFBC94, 60, False), 40)
-        self.assertEqual(bus_write(100, 0xFFBC96, 60, False), 40)
-        self.assertIsNone(bus_write(100, 0xFFBC94, 60, True))
-        self.assertIsNone(bus_write(100, 0xFFBC96, 60, True))
-        self.assertEqual(bus_write(100, 0xFFBC92, 60, True), 100)
-        self.assertEqual(bus_write(100, 0xFFBC94, 0, False), 100)
+        # Widescreen margin must never change the game's stored camera/world values.
+        self.assertEqual(bus_write(100, 0xFFBC94, False), 100)
+        self.assertEqual(bus_write(0xFFFE, 0xFFBC96, False), 0xFFFE)
+        # P2 cannot overwrite P1's global camera.
+        self.assertIsNone(bus_write(100, 0xFFBC94, True))
+        self.assertIsNone(bus_write(100, 0xFFBC96, True))
+        # Other P2 RAM writes continue normally.
+        self.assertEqual(bus_write(100, 0xFFBC92, True), 100)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
