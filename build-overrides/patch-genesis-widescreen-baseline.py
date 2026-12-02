@@ -415,11 +415,13 @@ def patch_sdl(path: Path) -> bool:
 
     if (cfg.aspect == 3 && ws_gameplay_latched) {
         int ww,wh; SDL_GetWindowSize(win,&ww,&wh);
+        int base_width = vdp.width ? vdp.width : 320;
+        int max_margin = (480 - base_width) / 2;
         double scale = (double)wh / 224.0;
         int game_w = (int)(ww / scale);
-        ws_target_margin = (game_w - 320) / 2;
+        ws_target_margin = (game_w - base_width) / 2;
         if(ws_target_margin < 0) ws_target_margin = 0;
-        if(ws_target_margin > 80) ws_target_margin = 80;
+        if(ws_target_margin > max_margin) ws_target_margin = max_margin;
     } else {
         ws_target_margin = 0;
     }
@@ -430,8 +432,10 @@ def patch_sdl(path: Path) -> bool:
     if "void md_ws_begin_frame(void)" not in s:
         begin_frame = r'''void md_ws_begin_frame(void) {
     int target = ws_target_margin;
+    int base_width = vdp.width ? vdp.width : 320;
+    int max_margin = (480 - base_width) / 2;
     if (target < 0) target = 0;
-    if (target > 80) target = 80;
+    if (target > max_margin) target = max_margin;
     if (g_ws_margin != target) {
         g_ws_margin = target;
         if (ren) make_texture();
