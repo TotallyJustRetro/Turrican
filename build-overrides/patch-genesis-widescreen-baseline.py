@@ -322,13 +322,9 @@ def patch_vdp(path: Path) -> bool:
     if not n and "draw_sprites(y, sp + margin, W)" not in fn:
         raise ValueError("draw_sprites call not found")
 
-    if "draw_reborn_title_sprite(y, sp, W)" in fn:
-        fn = fn.replace(
-            "draw_reborn_title_sprite(y, sp, W)",
-            "draw_reborn_title_sprite(y, sp + margin, W)",
-            1
-        )
-        changed = True
+    reborn_call = re.compile(r"draw_reborn_title_sprite\(\s*y\s*,\s*sp\s*,\s*W\s*\)")
+    fn, n = reborn_call.subn("draw_reborn_title_sprite(y, sp + margin, W)", fn, count=1)
+    changed |= bool(n)
 
     # The custom Modern Mode timer mask addresses native-screen coordinates.
     if "md_modern_timer_hud_this_frame" in fn:
@@ -351,7 +347,7 @@ def patch_vdp(path: Path) -> bool:
         raise ValueError("VDP priority composition loop marker not found")
     loop_start = fn.rfind("for", 0, pixel_at)
     loop_header = fn[loop_start:pixel_at]
-    loop_header2, n = re.subn(r"x\s*<\s*W", "x < WW", loop_header, count=1)
+    loop_header2, n = re.subn(r"x\s*<\s*W\s*;", "x < WW;", loop_header, count=1)
     if n:
         fn = fn[:loop_start] + loop_header2 + fn[pixel_at:]
         changed = True
@@ -442,11 +438,26 @@ void md_ws_begin_frame(void) {
     # The texture allocation follows the live H32/H40 mode.
     s, n = re.subn(
         r"int\s+tw\s*=\s*320\s*\+\s*g_ws_margin\s*\*\s*2\s*;",
-        "int base_width = vdp.width ? vdp.width : 320;\n    int tw = base_width + g_ws_margin * 2;",
+        "int tw = base_width + g_ws_margin * 2;",
         s,
         count=1
     )
     changed |= bool(n)
+    s, n = re.subn(
+        r"int\s+base_width\s*=\s*vdp\.width\s*;",
+        "int base_width = vdp.width ? vdp.width : 320;",
+        s,
+        count=1
+    )
+    changed |= bool(n)
+    if "int base_width = vdp.width ? vdp.width : 320;" not in s:
+        s, n = re.subn(
+            r"(static void make_texture\(void\)\s*\{)",
+            r"\1\n    int base_width = vdp.width ? vdp.width : 320;",
+            s,
+            count=1
+        )
+        changed |= bool(n)
     if "int tw = base_width + g_ws_margin * 2;" not in s:
         raise ValueError("SDL texture allocation no longer uses the active VDP width")
 
