@@ -11,22 +11,22 @@ import sys
 from pathlib import Path
 
 ANCHOR = re.compile(
-    r"void\\s+bus_wr16\\s*\\(\\s*uint32_t\\s+a\\s*,\\s*uint16_t\\s+v\\s*\\)\\s*\\{\\s*a\\s*&=\\s*0xFFFFFF\\s*;",
+    r"void\s+bus_wr16\s*\(\s*uint32_t\s+a\s*,\s*uint16_t\s+v\s*\)\s*\{\s*a\s*&=\s*0xFFFFFF\s*;",
     re.MULTILINE,
 )
-SCROLL_COND = r"\\(\\s*a\\s*==\\s*0xFFBC94u?\\s*\\|\\|\\s*a\\s*==\\s*0xFFBC96u?\\s*\\)"
-OLD_ASSIGN = r"v\\s*=\\s*\\(uint16_t\\)\\s*\\(\\s*\\(int16_t\\)\\s*v\\s*-\\s*g_ws_margin\\s*\\)\\s*;"
+SCROLL_COND = r"\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)"
+OLD_ASSIGN = r"v\s*=\s*\(uint16_t\)\s*\(\s*\(int16_t\)\s*v\s*-\s*g_ws_margin\s*\)\s*;"
 SAFE = re.compile(
-    r"if\\s*" + SCROLL_COND + r"\\s*\\{\\s*"
-    r"if\\s*\\(\\s*md_coop_p2_active\\s*\\)\\s*return\\s*;\\s*"
-    r"if\\s*\\(\\s*g_ws_margin\\s*>\\s*0\\s*\\)\\s*" + OLD_ASSIGN + r"\\s*\\}"
+    r"if\s*" + SCROLL_COND + r"\s*\{\s*"
+    r"if\s*\(\s*md_coop_p2_active\s*\)\s*return\s*;\s*"
+    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*" + OLD_ASSIGN + r"\s*\}"
 )
 OLD_SAFE_BLOCK = re.compile(
-    r"if\\s*\\(\\s*!\\s*md_coop_p2_active\\s*&&\\s*g_ws_margin\\s*>\\s*0\\s*&&\\s*" +
-    SCROLL_COND + r"\\s*\\)\\s*" + OLD_ASSIGN
+    r"if\s*\(\s*!\s*md_coop_p2_active\s*&&\s*g_ws_margin\s*>\s*0\s*&&\s*" +
+    SCROLL_COND + r"\s*\)\s*" + OLD_ASSIGN
 )
 LEGACY_BLOCK = re.compile(
-    r"if\\s*\\(\\s*g_ws_margin\\s*>\\s*0\\s*&&\\s*" + SCROLL_COND + r"\\s*\\)\\s*" + OLD_ASSIGN
+    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*&&\s*" + SCROLL_COND + r"\s*\)\s*" + OLD_ASSIGN
 )
 HOOK = """
   /* P1 owns the global camera. P2 must not mutate shared horizontal scroll. */
@@ -112,7 +112,7 @@ def main(argv: list[str]) -> int:
     except ValueError as exc:
         print("ERROR: " + str(exc), file=sys.stderr); return 1
     if changed:
-        path.write_text(updated, encoding="utf-8", newline="\\n")
+        path.write_text(updated, encoding="utf-8", newline="\n")
         print("Installed P1-owned Genesis widescreen camera rule.")
     else:
         print("P1-owned Genesis widescreen camera rule already installed.")
