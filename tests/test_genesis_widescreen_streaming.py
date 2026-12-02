@@ -26,7 +26,8 @@ class StreamPatchTests(unittest.TestCase):
         updated,changed=module.transform(SOURCE)
         self.assertTrue(changed)
         self.assertIsNone(module.verify(updated))
-        self.assertEqual(updated.count("(RD16(s) - (uint32_t)g_ws_margin) & 0xFFFFu"),2)
+        self.assertEqual(updated.count("if(!md_coop_p2_active) v=(v - (uint32_t)g_ws_margin) & 0xFFFFu;"),2)
+        self.assertIn("extern int md_coop_p2_active;",updated)
         other=updated[updated.index("static void f_OTHER"):]
         self.assertIn("uint32_t v=RD16(s)",other)
         self.assertNotIn("g_ws_margin",other)
@@ -44,8 +45,10 @@ class StreamPatchTests(unittest.TestCase):
     def test_local_adjustment_semantics(self):
         margin=80
         original=0x1200
-        stream=(original-margin)&0xFFFF
-        self.assertEqual(stream,0x11B0)
+        p1_stream=(original-margin)&0xFFFF
+        p2_stream=original
+        self.assertEqual(p1_stream,0x11B0)
+        self.assertEqual(p2_stream,0x1200)
         self.assertEqual(original,0x1200)  # the stored CPU camera value is untouched
 
 if __name__=="__main__":
