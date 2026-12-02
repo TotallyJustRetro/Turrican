@@ -593,9 +593,26 @@ def verify(root: Path) -> list[str]:
     if "int md_coop_p2_active" not in harness: problems.append("co-op context flag missing; run after local co-op installer")
     if "uint32_t fb[480 * 240]" not in header: problems.append("VDP framebuffer is not 480x240")
     if vdp.count("extern int g_ws_margin")!=1: problems.append("VDP margin declaration missing or duplicated")
-    for marker in ("int WW = W + margin * 2;", "draw_plane(y, pb, 1, WW);", "draw_window(y, pa + margin, W);", "draw_sprites(y, sp + margin, W);"):
+    for marker in (
+        "int WW = W + margin * 2;",
+        "draw_plane(y, pb, 1, WW);",
+        "draw_window(y, pa + margin, W);",
+        "draw_sprites(y, sp + margin, W);",
+        "int screen_x = x - g_ws_margin;",
+        "scroll_col > max_scroll_col",
+    ):
         if marker not in vdp: problems.append("VDP renderer missing " + marker)
+    if "draw_reborn_title_sprite" in vdp and "draw_reborn_title_sprite(y, sp + margin, W)" not in vdp:
+        problems.append("VDP renderer no longer calls the centered Reborn title sprite layer")
+    if "md_modern_timer_hud_this_frame" in vdp and ("pa[x + margin]" not in vdp or "sp[x + margin]" not in vdp):
+        problems.append("Modern HUD mask does not account for expanded VDP row offset")
     if "extern int g_ws_margin" not in sdl: problems.append("SDL source does not use runtime-owned margin")
+    for marker in ("md_vdp_frame_row(int y)", "md_vdp_copy_frame", "md_vdp_restore_frame", "ws_gameplay_latched", "void md_ws_begin_frame(void)"):
+        if marker not in header + sdl: problems.append("SDL/VDP integration missing " + marker)
+    if "vdp.fb[y*320]" in sdl or "vdp.fb[py*320]" in sdl:
+        problems.append("fixed 320-pixel row addressing remains in title/menu overlays")
+    if "(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h" not in sdl:
+        problems.append("title/intro aspect is not kept at native 4:3")
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
     title_signature = "static int reborn_title_logo_visible(void)"
     if title_signature in sdl:
