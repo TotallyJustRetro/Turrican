@@ -547,6 +547,20 @@ def patch_sdl(path: Path) -> bool:
             s = s[:st] + fn2 + s[en:]
             changed = True
 
+    aspect_old = """double A=(cfg.aspect==2)?(double)*ww/ *wh:
+             (cfg.aspect==1)?(double)w/h:
+             (cfg.aspect==3)?(double)tw/h:
+             4.0/3.0;"""
+    aspect_new = """double A=(cfg.aspect==2)?(double)*ww/ *wh:
+             (cfg.aspect==1)?(double)w/h:
+             (cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h:
+             4.0/3.0;"""
+    if aspect_old in s:
+        s = s.replace(aspect_old, aspect_new, 1)
+        changed = True
+    elif aspect_new not in s:
+        raise ValueError("compute_dst aspect selection block not found")
+
     s, did = replace_function(s, "static void shade(int w,int h)", SHADE)
     changed |= did
 
