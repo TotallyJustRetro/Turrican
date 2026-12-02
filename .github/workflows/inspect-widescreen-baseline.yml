@@ -1,0 +1,72 @@
+name: Encrypted widescreen baseline inspection
+
+on:
+  push:
+    branches: [feature/genesis-gpu-widescreen-coop]
+    paths:
+      - ".github/workflows/inspect-widescreen-baseline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Decrypt source and collect runtime files
+        env:
+          MEGATURRICAN_SOURCE_KEY: ${{ secrets.MEGATURRICAN_SOURCE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$MEGATURRICAN_SOURCE_KEY"
+          openssl enc -d -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256 \
+            -in MegaTurrican_Windows_Build_Kit.zip.enc \
+            -out "$RUNNER_TEMP/build-kit.zip" \
+            -pass env:MEGATURRICAN_SOURCE_KEY
+          mkdir -p "$RUNNER_TEMP/build-kit"
+          unzip -q "$RUNNER_TEMP/build-kit.zip" -d "$RUNNER_TEMP/build-kit"
+          rm -f "$RUNNER_TEMP/build-kit.zip"
+          project="$RUNNER_TEMP/build-kit/MegaTurrican_Windows_Build_Kit"
+          export="$RUNNER_TEMP/runtime-inspection"
+          mkdir -p "$export/runtime"
+          for file in harness.c vdp.c vdp.h sdl_main.c; do
+            test -s "$project/runtime/$file"
+            cp "$project/runtime/$file" "$export/runtime/$file"
+          done
+          cp "$project/config.ini" "$export/config.ini"
+          base64 --decode build-overrides/ingame-menu-sdl_main.c.gz.b64 | gzip -d > "$export/runtime/sdl_main.menu.c"
+          test -s "$export/runtime/sdl_main.menu.c"
+          (cd "$export" && zip -q -r "$RUNNER_TEMP/runtime-inspection.zip" .)
+          printf '%s\n' 'Collected encrypted build-kit baseline plus menu source; no plaintext will be uploaded.'
+
+      - name: Encrypt inspection ZIP with session key
+        env:
+          INSPECTION_PUBLIC_KEY_B64: 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApa/8WMChFnsOYLghvl/Hc+cFZR3swzwlo77ysdZcmljT/j1Jxb53hakl9ajRyIa9R8YF+sBCVnQAbaNsFWNQ1B8ok88orAQpdml0DfM27TKSE98FzHJQMdjOGKvw0a0dEmBITF3QdbdIdA3OOvNgslYCouumIJt3cyV7k0Hl3qKsAO1j8/aRtv7OIlH1K37gEq110CqxUB5RUnkE0ZHI762m9bvmlFeLcJVuu0Vzb0+wm5IZlfHJiTAarRxD4wSVFU/QJ3uGbVWupeWoLpYFjSPS6dhvfY8lcdsJOGMjpgO2C3Mp2cUlCugn/JKGBLzK6aFor/9Xe1Sr3AbUR0bvpiPn2nP0Gm4JW81uz9N8BuLQvr4WZh53cTLNxNTkotcCYtgEFNYiDXVm03v/hJXSyIR/5i/4oFOKuY1lU1ypGSEjc5zoQpGbIZyHr6NeJUZRv/NkqBRvKQ8FCly8yblOseUXneLi1S5beKyqpwM9R94MkhxXpYhuaV2T9ahwpqOdAgMBAAE='
+        run: |
+          set -euo pipefail
+          printf '%s\n' '-----BEGIN PUBLIC KEY-----' "$INSPECTION_PUBLIC_KEY_B64" '-----END PUBLIC KEY-----' > "$RUNNER_TEMP/inspection-public.pem"
+          openssl rand -out "$RUNNER_TEMP/inspection-aes.key" 32
+          openssl enc -aes-256-cbc -salt -pbkdf2 \
+            -in "$RUNNER_TEMP/runtime-inspection.zip" \
+            -out "$RUNNER_TEMP/runtime-inspection.zip.enc" \
+            -pass file:"$RUNNER_TEMP/inspection-aes.key"
+          openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/inspection-public.pem" \
+            -in "$RUNNER_TEMP/inspection-aes.key" \
+            -out "$RUNNER_TEMP/inspection-aes.key.enc" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+          rm -f "$RUNNER_TEMP/inspection-aes.key" "$RUNNER_TEMP/runtime-inspection.zip"
+
+      - name: Upload encrypted inspection artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-widescreen-baseline-inspection
+          path: |
+            ${{ runner.temp }}/runtime-inspection.zip.enc
+            ${{ runner.temp }}/inspection-aes.key.enc
+          if-no-files-found: error
+          retention-days: 1
