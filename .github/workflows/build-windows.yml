@@ -13,7 +13,7 @@ on:
           - "4"
         default: "3"
   push:
-    branches: [main, fix/genesis-controller-port-bits, feature/remember-rom-location, feature/audio-settings-and-icon, fix/quit-to-title-build210, fix/persist-game-options-and-gameplay-pause, fix/portable-settings-and-gameplay-pause, feature/imgui-level-builder-foundation, feature/level-builder-standalone-game-screen, feature/level-builder-maker-ui-vdp, feature/native-two-player-entity-refactor, feature/scalable-local-coop-slots, feature/gpu-renderer-verify]
+    branches: [main, fix/genesis-controller-port-bits, feature/remember-rom-location, feature/audio-settings-and-icon, fix/quit-to-title-build210, fix/persist-game-options-and-gameplay-pause, fix/portable-settings-and-gameplay-pause, feature/imgui-level-builder-foundation, feature/level-builder-standalone-game-screen, feature/level-builder-maker-ui-vdp, feature/native-two-player-entity-refactor, feature/scalable-local-coop-slots, feature/gpu-renderer-verify, feature/gpu-widescreen-handoff]
     paths:
       - '.github/workflows/build-windows.yml'
       - 'build-overrides/**'
@@ -266,6 +266,34 @@ jobs:
           python $outputPath --verify $env:MEGATURRICAN_PROJECT
           if ($LASTEXITCODE -ne 0) { throw 'GPU VDP renderer post-install verification failed.' }
           Write-Host 'GPU VDP renderer is installed; runtime default remains OFF.'
+
+      - name: Upgrade GPU renderer to expanded widescreen output (still disabled by default)
+        shell: pwsh
+        run: |
+          $payloadDir = Join-Path $PWD 'build-overrides/gpu-widescreen-payload'
+          $parts = @('part-00.b64', 'part-01.b64', 'part-02.b64', 'part-03.b64')
+          $encodedParts = foreach ($part in $parts) {
+            $partPath = Join-Path $payloadDir $part
+            if (-not (Test-Path -LiteralPath $partPath)) { throw "Missing widescreen renderer payload part: $part" }
+            (Get-Content -LiteralPath $partPath -Raw).Trim()
+          }
+          $compressed = [Convert]::FromBase64String(($encodedParts -join ''))
+          $inputStream = [System.IO.MemoryStream]::new($compressed)
+          $outputPath = Join-Path $env:RUNNER_TEMP 'patch-gpu-renderer-widescreen.py'
+          $outputStream = [System.IO.File]::Create($outputPath)
+          $gzipStream = [System.IO.Compression.GZipStream]::new($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          try { $gzipStream.CopyTo($outputStream) } finally { $gzipStream.Dispose(); $outputStream.Dispose(); $inputStream.Dispose() }
+          $actualHash = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne '14eaf666d4fbf6c97ac84ecb845afdaa892b4f5b5a5b76199de4c01ec4e73119') {
+            throw "Widescreen renderer installer SHA-256 mismatch: $actualHash"
+          }
+          python -m py_compile $outputPath
+          if ($LASTEXITCODE -ne 0) { throw 'Widescreen GPU renderer installer failed Python syntax validation.' }
+          python $outputPath $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the expanded widescreen GPU renderer failed.' }
+          python $outputPath --verify $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Expanded widescreen GPU renderer post-install verification failed.' }
+          Write-Host 'Expanded GPU widescreen renderer installed; runtime default remains OFF.'
 
       - name: Generate built-in Maker sprite descriptor index
         shell: pwsh
