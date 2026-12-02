@@ -1,9 +1,9 @@
 name: Inspect GPU runtime source (encrypted artifact)
 
 on:
-  push:
+  pull_request:
     branches:
-      - feature/gpu-widescreen-source-inspect
+      - feature/gpu-renderer-verify
 
 permissions:
   contents: read
