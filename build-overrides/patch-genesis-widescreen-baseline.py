@@ -171,6 +171,20 @@ static inline uint32_t *md_vdp_frame_row(int y) {
 static inline uint32_t *md_vdp_frame_full_row(int y) {
     return &vdp.fb[y * md_vdp_frame_stride()];
 }
+/* Backdrops use a fixed 480-pixel pitch so they can be restored at H32/H40
+   and with/without margins without treating a 320-pitch frame as 480-pitch. */
+static inline void md_vdp_copy_frame(uint32_t *dst, const uint32_t *src) {
+    int stride = md_vdp_frame_stride();
+    for (int y = 0; y < 240; y++) {
+        for (int x = 0; x < stride; x++) dst[y * 480 + x] = src[y * stride + x];
+        for (int x = stride; x < 480; x++) dst[y * 480 + x] = 0;
+    }
+}
+static inline void md_vdp_restore_frame(uint32_t *dst, const uint32_t *src) {
+    int stride = md_vdp_frame_stride();
+    for (int y = 0; y < 240; y++)
+        for (int x = 0; x < stride; x++) dst[y * stride + x] = src[y * 480 + x];
+}
 void md_ws_begin_frame(void);
 '''
 
@@ -480,6 +494,27 @@ def patch_sdl(path: Path) -> bool:
         r"vdp\.fb\s*\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*\*\s*320\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\s*\]"
     )
     s, n = pixel_re.subn(lambda m: f"md_vdp_frame_row({m.group(1)})[{m.group(2)}]", s)
+    changed |= bool(n)
+
+    # Store and restore backdrops row-by-row at a stable 480-pixel pitch.
+    # This works for H32/H40 and both 4:3 and expanded frames.
+    s, n = re.subn(
+        r"memcpy\(\s*(native_pause_backdrop|native_title_options_backdrop)\s*,\s*vdp\.fb\s*,\s*sizeof\s+\1\s*\)",
+        r"md_vdp_copy_frame(\1, vdp.fb)",
+        s
+    )
+    changed |= bool(n)
+    s, n = re.subn(
+        r"memcpy\(\s*vdp\.fb\s*,\s*(native_pause_backdrop|native_title_options_backdrop)\s*,\s*sizeof\s+\1\s*\)",
+        r"md_vdp_restore_frame(vdp.fb, \1)",
+        s
+    )
+    changed |= bool(n)
+    s, n = re.subn(
+        r"memcpy\(\s*vdp\.fb\s*,\s*backdrop\s*,\s*sizeof\s+native_pause_backdrop\s*\)",
+        "md_vdp_restore_frame(vdp.fb, backdrop)",
+        s
+    )
     changed |= bool(n)
 
     # Backdrop snapshots must hold the whole 480x240 framebuffer, not the first
