@@ -322,9 +322,11 @@ def patch_vdp(path: Path) -> bool:
     if not n and "draw_sprites(y, sp + margin, W)" not in fn:
         raise ValueError("draw_sprites call not found")
 
-    reborn_call = re.compile(r"draw_reborn_title_sprite\(\s*y\s*,\s*sp\s*,\s*W\s*\)")
-    fn, n = reborn_call.subn("draw_reborn_title_sprite(y, sp + margin, W)", fn, count=1)
-    changed |= bool(n)
+    for reborn_old in ("draw_reborn_title_sprite(y, sp, W)", "draw_reborn_title_sprite(y,sp,W)"):
+        if reborn_old in fn:
+            fn = fn.replace(reborn_old, "draw_reborn_title_sprite(y, sp + margin, W)", 1)
+            changed = True
+            break
 
     # The custom Modern Mode timer mask addresses native-screen coordinates.
     if "md_modern_timer_hud_this_frame" in fn:
@@ -421,9 +423,12 @@ def patch_sdl(path: Path) -> bool:
     } else {
         ws_target_margin = 0;
     }
-}
+}'''
+    s, did = replace_function(s, "static void ws_update(void)", ws_update)
+    changed |= did
 
-void md_ws_begin_frame(void) {
+    if "void md_ws_begin_frame(void)" not in s:
+        begin_frame = r'''void md_ws_begin_frame(void) {
     int target = ws_target_margin;
     if (target < 0) target = 0;
     if (target > 80) target = 80;
@@ -432,17 +437,10 @@ void md_ws_begin_frame(void) {
         if (ren) make_texture();
     }
 }'''
-    s, did = replace_function(s, "static void ws_update(void)", ws_update)
-    changed |= did
-
+        _, make_end = function_bounds(s, "static void make_texture(void)")
+        s = s[:make_end] + "\n\n" + begin_frame + s[make_end:]
+        changed = True
     # The texture allocation follows the live H32/H40 mode.
-    s, n = re.subn(
-        r"int\s+tw\s*=\s*320\s*\+\s*g_ws_margin\s*\*\s*2\s*;",
-        "int tw = base_width + g_ws_margin * 2;",
-        s,
-        count=1
-    )
-    changed |= bool(n)
     s, n = re.subn(
         r"int\s+base_width\s*=\s*vdp\.width\s*;",
         "int base_width = vdp.width ? vdp.width : 320;",
@@ -458,6 +456,13 @@ void md_ws_begin_frame(void) {
             count=1
         )
         changed |= bool(n)
+    s, n = re.subn(
+        r"int\s+tw\s*=\s*320\s*\+\s*g_ws_margin\s*\*\s*2\s*;",
+        "int tw = base_width + g_ws_margin * 2;",
+        s,
+        count=1
+    )
+    changed |= bool(n)
     if "int tw = base_width + g_ws_margin * 2;" not in s:
         raise ValueError("SDL texture allocation no longer uses the active VDP width")
 
