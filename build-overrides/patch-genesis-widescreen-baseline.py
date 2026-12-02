@@ -489,8 +489,8 @@ def patch_sdl(path: Path) -> bool:
     if "texture_width" in s:
         make_start, make_end = function_bounds(s, "static void make_texture(void)")
         make_fn = s[make_start:make_end]
-        if not re.search(r"texture_width\\s*=\\s*tw\\s*;", make_fn):
-            make_fn = make_fn[:-1] + "\\n    texture_width = tw;\\n}"
+        if not re.search(r"texture_width\s*=\s*tw\s*;", make_fn):
+            make_fn = make_fn[:-1] + "\n    texture_width = tw;\n}"
             s = s[:make_start] + make_fn + s[make_end:]
             changed = True
 
