@@ -499,19 +499,19 @@ def patch_sdl(path: Path) -> bool:
     # Store and restore backdrops row-by-row at a stable 480-pixel pitch.
     # This works for H32/H40 and both 4:3 and expanded frames.
     s, n = re.subn(
-        r"memcpy\(\s*(native_pause_backdrop|native_title_options_backdrop)\s*,\s*vdp\.fb\s*,\s*sizeof\s+\1\s*\)",
+        r"memcpy\(\s*(native_pause_backdrop|native_title_options_backdrop)\s*,\s*vdp\.fb\s*,\s*sizeof\s*\(?\s*\1\s*\)?\s*\)",
         r"md_vdp_copy_frame(\1, vdp.fb)",
         s
     )
     changed |= bool(n)
     s, n = re.subn(
-        r"memcpy\(\s*vdp\.fb\s*,\s*(native_pause_backdrop|native_title_options_backdrop)\s*,\s*sizeof\s+\1\s*\)",
+        r"memcpy\(\s*vdp\.fb\s*,\s*(native_pause_backdrop|native_title_options_backdrop)\s*,\s*sizeof\s*\(?\s*\1\s*\)?\s*\)",
         r"md_vdp_restore_frame(vdp.fb, \1)",
         s
     )
     changed |= bool(n)
     s, n = re.subn(
-        r"memcpy\(\s*vdp\.fb\s*,\s*backdrop\s*,\s*sizeof\s+native_pause_backdrop\s*\)",
+        r"memcpy\(\s*vdp\.fb\s*,\s*backdrop\s*,\s*sizeof\s*\(?\s*native_pause_backdrop\s*\)?\s*\)",
         "md_vdp_restore_frame(vdp.fb, backdrop)",
         s
     )
