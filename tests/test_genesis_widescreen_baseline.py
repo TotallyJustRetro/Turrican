@@ -120,6 +120,15 @@ static void native_menu_draw_frame(const uint32_t *backdrop) {
         }
     }
 }
+static void compute_dst(int *ww,int *wh) {
+    SDL_GetWindowSize(win,ww,wh);
+    int w=vdp.width?vdp.width:320,h=vdp.height?vdp.height:224,tw=w+g_ws_margin*2;
+    double A=(cfg.aspect==2)?(double)*ww/ *wh:
+             (cfg.aspect==1)?(double)w/h:
+             (cfg.aspect==3)?(double)tw/h:
+             4.0/3.0;
+    (void)A;
+}
 static void frame(void) { int w=vdp.width; int tw=w+g_ws_margin*2; SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4); }
 const char *renderer = "direct3d11";
 """
