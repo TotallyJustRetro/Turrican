@@ -172,8 +172,6 @@ jobs:
 
       - name: Encrypt runtime snapshot and protect its key
         shell: msys2 {0}
-        env:
-          MT_SOURCE_INSPECTION_ZIP: ${{ runner.temp }}/mt-source-inspection.zip
         run: |
           set -euo pipefail
           temp="$(cygpath -u "$RUNNER_TEMP")"
