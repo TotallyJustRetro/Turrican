@@ -179,9 +179,14 @@ def patch_sdl(path: Path) -> bool:
     elif ext not in s: raise ValueError("SDL widescreen margin definition not found")
     elif s.count(ext) != 1: raise ValueError("duplicate SDL g_ws_margin declarations")
     s, did = replace_function(s, "static void shade(int w,int h)", SHADE); changed |= did
-    probe_old = "uint32_t p=vdp.fb[y*320+x];"
-    probe_new = "uint32_t p=vdp.fb[y*stride+g_ws_margin+x];"
-    if probe_old in s:
+    probe_pattern = re.compile(
+        r"(?P<lhs>\buint32_t\s+\w+\s*=\s*)vdp\s*\.\s*fb\s*\[\s*y\s*\*\s*320\s*\+\s*x\s*\]\s*;"
+    )
+    probe_match = probe_pattern.search(s)
+    probe_new_expr = "vdp.fb[y*stride+g_ws_margin+x]"
+    if probe_match:
+        probe_old = probe_match.group(0)
+        probe_new = probe_match.group("lhs") + probe_new_expr + ";"
         title_start, title_end = function_containing(s, probe_old)
         title = s[title_start:title_end]
         if title.count(probe_old) != 1:
@@ -195,7 +200,7 @@ def patch_sdl(path: Path) -> bool:
         title = title.replace(probe_old, probe_new, 1)
         s = s[:title_start] + title + s[title_end:]
         changed = True
-    elif probe_new not in s:
+    elif probe_new_expr not in s:
         raise ValueError("title-logo detection does not use expected expanded framebuffer pitch")
 
     if "int tw = base_width + g_ws_margin * 2;" not in s: raise ValueError("SDL texture allocation must use active VDP width plus margins")
