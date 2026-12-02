@@ -15,6 +15,13 @@ ANCHOR = re.compile(
     re.MULTILINE,
 )
 SAFE = re.compile(
+    r"if\s*\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)\s*\{"
+    r"\s*if\s*\(\s*md_coop_p2_active\s*\)\s*return\s*;"
+    r"\s*if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*"
+    r"v\s*=\s*\(uint16_t\)\s*\(\s*\(int16_t\)\s*v\s*-\s*g_ws_margin\s*\)\s*;"
+    r"\s*\}"
+)
+OLD_SAFE = re.compile(
     r"if\s*\(\s*!\s*md_coop_p2_active\s*&&\s*g_ws_margin\s*>\s*0\s*&&\s*"
     r"\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)\s*\)"
 )
@@ -23,10 +30,12 @@ LEGACY = re.compile(
     r"\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)\s*\)"
 )
 HOOK = """
-  /* Widescreen camera applies to P1/global scroll only; P2 has its own actor context. */
-  if (!md_coop_p2_active && g_ws_margin > 0 &&
-      (a == 0xFFBC94u || a == 0xFFBC96u))
-      v = (uint16_t)((int16_t)v - g_ws_margin);
+  /* P1 owns the global camera. P2 must not mutate shared horizontal scroll. */
+  if (a == 0xFFBC94u || a == 0xFFBC96u) {
+      if (md_coop_p2_active) return;
+      if (g_ws_margin > 0)
+          v = (uint16_t)((int16_t)v - g_ws_margin);
+  }
 """
 
 def bounds(source: str) -> tuple[int, int, str]:
@@ -59,20 +68,21 @@ def transform(source: str) -> tuple[str, bool]:
         raise ValueError("md_coop_p2_active missing; install co-op runtime first")
     if len(SAFE.findall(body)) == 1:
         return source, False
-    if SAFE.search(body):
-        raise ValueError("multiple safe widescreen hooks in bus_wr16()")
+    if len(SAFE.findall(body)) > 1:
+        raise ValueError("multiple P2-safe widescreen hooks in bus_wr16()")
+    old_safe = list(OLD_SAFE.finditer(body))
     legacy = list(LEGACY.finditer(body))
-    if len(legacy) > 1:
-        raise ValueError("multiple legacy widescreen hooks in bus_wr16()")
-    if legacy:
-        m = legacy[0]
-        condition = "if (!md_coop_p2_active && g_ws_margin > 0 && (a == 0xFFBC94u || a == 0xFFBC96u))"
-        body = body[:m.start()] + condition + body[m.end():]
+    if len(old_safe) > 1 or len(legacy) > 1:
+        raise ValueError("multiple existing widescreen hooks in bus_wr16()")
+    existing = old_safe or legacy
+    if existing:
+        m = existing[0]
+        body = body[:m.start()] + HOOK.strip() + body[m.end():]
     else:
         m = ANCHOR.search(source)
         body = body[:m.end() - start] + HOOK + body[m.end() - start:]
     if len(SAFE.findall(body)) != 1:
-        raise ValueError("failed to install exactly one P1-only scroll hook")
+        raise ValueError("failed to install exactly one P2-safe scroll hook")
     return source[:start] + body + source[end:], True
 
 def verify(source: str) -> str | None:
@@ -83,8 +93,8 @@ def verify(source: str) -> str | None:
         return str(exc)
     if updated != source:
         return "camera hook is not installed in the expected guarded form"
-    if len(SAFE.findall(body)) != 1 or LEGACY.search(body):
-        return "expected one guarded hook and no unguarded legacy hook"
+    if len(SAFE.findall(body)) != 1 or OLD_SAFE.search(body) or LEGACY.search(body):
+        return "expected one P2-blocking hook and no legacy unguarded hook"
     return None
 
 def main(argv: list[str]) -> int:
@@ -99,7 +109,7 @@ def main(argv: list[str]) -> int:
         problem = verify(source)
         if problem:
             print("ERROR: " + problem, file=sys.stderr); return 1
-        print("Genesis widescreen camera hook OK: primary-only; P2 excluded")
+        print("Genesis widescreen camera hook OK: P1 scroll shifted; P2 shared-camera writes blocked")
         return 0
     try:
         updated, changed = transform(source)
