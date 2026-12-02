@@ -6,6 +6,7 @@ GPU installers. SDL's Direct3D 11 renderer selection is deliberately untouched.
 """
 from __future__ import annotations
 import argparse
+import re
 import sys
 from pathlib import Path
 
