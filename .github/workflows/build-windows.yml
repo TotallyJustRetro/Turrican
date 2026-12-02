@@ -162,22 +162,11 @@ jobs:
           "MEGATURRICAN_PROJECT=$project" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
 
-      - name: Encrypt private runtime inspection snapshot
+      - name: Prepare public key for encrypted runtime inspection
         shell: pwsh
         run: |
-          $pub = @'
-          -----BEGIN PUBLIC KEY-----
-MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApa/8WMChFnsOYLghvl/H
-c+cFZR3swzwlo77ysdZcmljT/j1Jxb53hakl9ajRyIa9R8YF+sBCVnQAbaNsFWNQ
-1B8ok88orAQpdml0DfM27TKSE98FzHJQMdjOGKvw0a0dEmBITF3QdbdIdA3OOvNg
-slYCouumIJt3cyV7k0Hl3qKsAO1j8/aRtv7OIlH1K37gEq110CqxUB5RUnkE0ZHI
-762m9bvmlFeLcJVuu0Vzb0+wm5IZlfHJiTAarRxD4wSVFU/QJ3uGbVWupeWoLpYF
-jSPS6dhvfY8lcdsJOGMjpgO2C3Mp2cUlCugn/JKGBLzK6aFor/9Xe1Sr3AbUR0bv
-piPn2nP0Gm4JW81uz9N8BuLQvr4WZh53cTLNxNTkotcCYtgEFNYiDXVm03v/hJXS
-yIR/5i/4oFOKuY1lU1ypGSEjc5zoQpGbIZyHr6NeJUZRv/NkqBRvKQ8FCly8yblO
-seUXneLi1S5beKyqpwM9R94MkhxXpYhuaV2T9ahwpqOdAgMBAAE=
-          -----END PUBLIC KEY-----
-          '@
+          $pubB64 = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApa/8WMChFnsOYLghvl/Hc+cFZR3swzwlo77ysdZcmljT/j1Jxb53hakl9ajRyIa9R8YF+sBCVnQAbaNsFWNQ1B8ok88orAQpdml0DfM27TKSE98FzHJQMdjOGKvw0a0dEmBITF3QdbdIdA3OOvNgslYCouumIJt3cyV7k0Hl3qKsAO1j8/aRtv7OIlH1K37gEq110CqxUB5RUnkE0ZHI762m9bvmlFeLcJVuu0Vzb0+wm5IZlfHJiTAarRxD4wSVFU/QJ3uGbVWupeWoLpYFjSPS6dhvfY8lcdsJOGMjpgO2C3Mp2cUlCugn/JKGBLzK6aFor/9Xe1Sr3AbUR0bvpiPn2nP0Gm4JW81uz9N8BuLQvr4WZh53cTLNxNTkotcCYtgEFNYiDXVm03v/hJXSyIR/5i/4oFOKuY1lU1ypGSEjc5zoQpGbIZyHr6NeJUZRv/NkqBRvKQ8FCly8yblOseUXneLi1S5beKyqpwM9R94MkhxXpYhuaV2T9ahwpqOdAgMBAAE='
+          $pub = "-----BEGIN PUBLIC KEY-----`n$pubB64`n-----END PUBLIC KEY-----`n"
           $pubPath = Join-Path $env:RUNNER_TEMP 'mt-inspection-public.pem'
           [System.IO.File]::WriteAllText($pubPath, $pub, [System.Text.Encoding]::ASCII)
 
