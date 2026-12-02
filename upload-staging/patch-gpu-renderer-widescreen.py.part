@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Mega Turrican GPU VDP renderer (optional, OFF by default, software VDP stays the Genesis-compatible mode).
+
+Installs into <project>/runtime/sdl_main.c, immediately before md_frame_hook():
+  * gpu_vdp - OpenGL 3.3 core fragment-shader renderer for a frame-level VDP snapshot (planes A/B, window, scroll
+              modes, sprites, priority, per-line limits). Modes it does not reproduce fall back to the software frame.
+  * glue    - mode switch, hidden GL context, verify mode, replayable snapshots, per-phase timing log.
+and one call, md_gpu_frame();, as the FIRST statement of md_frame_hook().
+
+Nothing runs and no GL context is created unless a mode is selected:
+    MegaTurrican-gpu.txt  first word: off | on | verify      (or env MT_GPU = 0 | 1 | 2)
+    verify -> software frame kept; differences -> MegaTurrican-gpu-verify.txt, snapshots MegaTurrican-gpu-snap-N.bin
+    on     -> GPU frame replaces the software frame (supported VDP modes only)
+
+Usage:   python patch-gpu-renderer.py <project root>            install (idempotent)
+         python patch-gpu-renderer.py --verify <project root>    only check the installed state
+Environment: MT_GPU_DEFAULT=0|1|2 (build-time default mode, keep 0)   MT_GPU_REQUIRED=1 (any problem -> exit 1)
+Needs no extra libraries: OpenGL entry points are loaded at run time through SDL_GL_GetProcAddress.
+"""
+import base64
+import os
+import sys
+import zlib
+from pathlib import Path
+
+PAYLOAD_B64 = (
+    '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
