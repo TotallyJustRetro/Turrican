@@ -1,0 +1,51 @@
+name: GPU widescreen renderer tests
+
+on:
+  push:
+    branches: [feature/gpu-widescreen-handoff]
+    paths:
+      - "tests/gpu-widescreen-source-payload/**"
+      - ".github/workflows/gpu-widescreen-tests.yml"
+  pull_request:
+    branches: [feature/gpu-renderer-verify]
+    paths:
+      - "tests/gpu-widescreen-source-payload/**"
+      - ".github/workflows/gpu-widescreen-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renderer-tests:
+    name: Renderer, glue, and original-VDP parity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out test branch
+        uses: actions/checkout@v4
+
+      - name: Install headless Mesa EGL runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc libc6-dev libegl1 libgl1 libgl1-mesa-dri
+
+      - name: Reconstruct and verify test sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="tests/gpu-widescreen-source-payload"
+          for part in 00 01 02 03 04 05 06 07; do
+            test -s "$payload/part-$part.b64"
+          done
+          cat "$payload"/part-*.b64 | base64 --decode > "$RUNNER_TEMP/gpu-widescreen-core-tests.tar.gz"
+          echo "1189d8238b5616687bc756083e9aeec8d4e884d6b50c94f652f101ef34b66aee  $RUNNER_TEMP/gpu-widescreen-core-tests.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/gpu-widescreen-core-tests"
+          tar -tzf "$RUNNER_TEMP/gpu-widescreen-core-tests.tar.gz"
+          tar -xzf "$RUNNER_TEMP/gpu-widescreen-core-tests.tar.gz" -C "$RUNNER_TEMP/gpu-widescreen-core-tests"
+
+      - name: Run GPU renderer, glue, and software-renderer parity tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gpu-widescreen-core-tests"
+          bash tests/run_core_tests.sh
