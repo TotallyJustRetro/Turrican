@@ -179,33 +179,51 @@ def patch_sdl(path: Path) -> bool:
     elif ext not in s: raise ValueError("SDL widescreen margin definition not found")
     elif s.count(ext) != 1: raise ValueError("duplicate SDL g_ws_margin declarations")
     s, did = replace_function(s, "static void shade(int w,int h)", SHADE); changed |= did
-    # The menu can spell the native pitch as 320, 320u, or VDP_FB_WIDTH,
-    # and harmless parentheses/spacing may vary between launcher revisions.
-    probe_pattern = re.compile(
-        r"vdp\s*\.\s*fb\s*\[\s*\(*\s*y\s*\*\s*[^+\])]+\s*\+\s*x\s*\)*\s*\]"
-    )
-    probe_match = probe_pattern.search(s)
     probe_new_expr = "vdp.fb[y*stride+g_ws_margin+x]"
-    if probe_match:
-        probe_old = probe_match.group(0)
-        title_start, title_end = function_containing(s, probe_old)
+    title_signature = "static int reborn_title_logo_visible(void)"
+    probe_pattern = re.compile(r"vdp\\s*\\.\\s*fb\\s*\\[[^\\]]+\\]")
+    if title_signature in s:
+        title_start, title_end = function_bounds(s, title_signature)
         title = s[title_start:title_end]
-        if title.count(probe_old) != 1:
-            raise ValueError("title-logo probe has multiple candidate framebuffer reads")
-        brace = title.find("{")
-        if brace < 0:
-            raise ValueError("title-logo probe function has no opening brace")
-        indent = re.search(r"(?m)^([ \t]*)\S", title[brace + 1:])
-        body_indent = indent.group(1) if indent else "    "
-        if "int stride=vdp.width+g_ws_margin*2;" not in title:
-            title = title[:brace + 1] + "\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
-        title = title.replace(probe_old, probe_new_expr, 1)
-        s = s[:title_start] + title + s[title_end:]
-        changed = True
-    elif probe_new_expr not in s:
-        # Some menu revisions no longer contain the logo scan. Do not fail the
-        # entire widescreen port over this optional title-only optimization.
-        print("WARNING: title-logo scan not found; gameplay VDP and SDL pitch patches remain active.")
+        probe_matches = list(probe_pattern.finditer(title))
+        if probe_matches:
+            if len(probe_matches) != 1:
+                raise ValueError("Reborn title probe has multiple VDP framebuffer reads")
+            probe_old = probe_matches[0].group(0)
+            brace = title.find("{")
+            if brace < 0:
+                raise ValueError("Reborn title probe function has no opening brace")
+            indent = re.search(r"(?m)^([ \\t]*)\\S", title[brace + 1:])
+            body_indent = indent.group(1) if indent else "    "
+            if "int stride=vdp.width+g_ws_margin*2;" not in title:
+                title = title[:brace + 1] + "\\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
+            title = title.replace(probe_old, probe_new_expr, 1)
+            s = s[:title_start] + title + s[title_end:]
+            changed = True
+        elif probe_new_expr not in title:
+            print("WARNING: Reborn title helper has no recognizable VDP framebuffer read; leaving optional logo detection untouched.")
+    else:
+        # A renamed title helper is supported by locating the legacy native-pitch
+        # expression and then patching the C function that contains it.
+        legacy_pattern = re.compile(
+            r"vdp\\s*\\.\\s*fb\\s*\\[\\s*\\(*\\s*y\\s*\\*\\s*[^+\\])]+\\s*\\+\\s*x\\s*\\)*\\s*\\]"
+        )
+        match = legacy_pattern.search(s)
+        if match:
+            title_start, title_end = function_containing(s, match.group(0))
+            title = s[title_start:title_end]
+            brace = title.find("{")
+            if brace < 0:
+                raise ValueError("renamed title probe function has no opening brace")
+            indent = re.search(r"(?m)^([ \\t]*)\\S", title[brace + 1:])
+            body_indent = indent.group(1) if indent else "    "
+            if "int stride=vdp.width+g_ws_margin*2;" not in title:
+                title = title[:brace + 1] + "\\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
+            title = title.replace(match.group(0), probe_new_expr, 1)
+            s = s[:title_start] + title + s[title_end:]
+            changed = True
+        elif probe_new_expr not in s:
+            print("WARNING: optional title-logo scan not found; gameplay widescreen remains enabled.")
 
     if "int tw = base_width + g_ws_margin * 2;" not in s: raise ValueError("SDL texture allocation must use active VDP width plus margins")
     if "int tw=w+g_ws_margin*2;" not in s or "SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);" not in s:
@@ -243,7 +261,14 @@ def verify(root: Path) -> list[str]:
         if marker not in vdp: problems.append("VDP renderer missing " + marker)
     if "extern int g_ws_margin" not in sdl: problems.append("SDL source does not use runtime-owned margin")
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
-    if "uint32_t p=vdp.fb[y*stride+g_ws_margin+x];" not in sdl: problems.append("Reborn title probe does not account for expanded framebuffer pitch")
+    title_signature = "static int reborn_title_logo_visible(void)"
+    if title_signature in sdl:
+        try:
+            title_start, title_end = function_bounds(sdl, title_signature)
+            if "vdp.fb[y*stride+g_ws_margin+x]" not in sdl[title_start:title_end]:
+                problems.append("Reborn title probe does not account for expanded framebuffer pitch")
+        except ValueError as exc:
+            problems.append("Reborn title probe could not be verified: " + str(exc))
     if "int tw=w+g_ws_margin*2;" not in sdl or "SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);" not in sdl:
         problems.append("SDL presenter does not upload expanded texture width/pitch")
     if "int g_ws_margin = 0;" in sdl: problems.append("SDL still defines a duplicate g_ws_margin")
