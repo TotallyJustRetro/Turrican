@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Install the P1-owned camera scroll rule for Genesis GPU widescreen.
+"""Keep CPU camera/world coordinates canonical while protecting P1's camera in co-op.
 
-Run after local co-op and expanded widescreen baseline installation.
-P1 owns $FFBC94/$FFBC96: P1 writes receive the margin offset; P2 writes are
-discarded rather than changing the shared P1 camera.
+Widescreen margins are now applied in the VDP display-space sampler. Do not
+subtract the margin from $FFBC94/$FFBC96: game code also reads these words, so
+changing them can shift gameplay/world calculations and collision behavior.
+P1 owns the shared camera; P2 writes to those two shared words are discarded.
 """
 from __future__ import annotations
 import re
@@ -15,25 +16,31 @@ ANCHOR = re.compile(
     re.MULTILINE,
 )
 SCROLL_COND = r"\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)"
-OLD_ASSIGN = r"v\s*=\s*\(uint16_t\)\s*\(\s*\(int16_t\)\s*v\s*-\s*g_ws_margin\s*\)\s*;"
 SAFE = re.compile(
     r"if\s*" + SCROLL_COND + r"\s*\{\s*"
     r"if\s*\(\s*md_coop_p2_active\s*\)\s*return\s*;\s*"
-    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*" + OLD_ASSIGN + r"\s*\}"
+    r"\}"
 )
-OLD_SAFE_BLOCK = re.compile(
-    r"if\s*\(\s*!\s*md_coop_p2_active\s*&&\s*g_ws_margin\s*>\s*0\s*&&\s*" +
-    SCROLL_COND + r"\s*\)\s*" + OLD_ASSIGN
-)
-LEGACY_BLOCK = re.compile(
-    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*&&\s*" + SCROLL_COND + r"\s*\)\s*" + OLD_ASSIGN
+OLD_BLOCKS = [
+    re.compile(
+        r"if\s*\(\s*!\s*md_coop_p2_active\s*&&\s*g_ws_margin\s*>\s*0\s*&&\s*" +
+        SCROLL_COND + r"\s*\)\s*v\s*=\s*\(uint16_t\)\s*\(\s*\(int16_t\)\s*v\s*-\s*g_ws_margin\s*\)\s*;"
+    ),
+    re.compile(
+        r"if\s*\(\s*g_ws_margin\s*>\s*0\s*&&\s*" + SCROLL_COND +
+        r"\s*\)\s*v\s*=\s*\(uint16_t\)\s*\(\s*\(int16_t\)\s*v\s*-\s*g_ws_margin\s*\)\s*;"
+    ),
+    re.compile(
+        r"if\s*\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)\s*\{\s*"
+        r"if\s*\(\s*md_coop_p2_active\s*\)\s*return\s*;\s*"
+        r"if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*"
+        r"v\s*=\s*\(uint16_t\)\s*\(\s*\(int16_t\)\s*v\s*-\s*g_ws_margin\s*\)\s*;\s*\}"
+    )
 )
 HOOK = """
-  /* P1 owns the global camera. P2 must not mutate shared horizontal scroll. */
+  /* P1 owns the global camera. P2 must not mutate its shared scroll words. */
   if (a == 0xFFBC94u || a == 0xFFBC96u) {
       if (md_coop_p2_active) return;
-      if (g_ws_margin > 0)
-          v = (uint16_t)((int16_t)v - g_ws_margin);
   }
 """
 
@@ -57,28 +64,28 @@ def bounds(source: str) -> tuple[int, int, str]:
 
 def transform(source: str) -> tuple[str, bool]:
     start, end, body = bounds(source)
-    if "g_ws_margin" not in source:
-        raise ValueError("g_ws_margin is missing from runtime/harness.c")
     if "int md_coop_p2_active" not in source:
         raise ValueError("md_coop_p2_active missing; install co-op runtime first")
     safe = list(SAFE.finditer(body))
     if safe:
         if len(safe) != 1:
-            raise ValueError("multiple P2-safe widescreen hooks in bus_wr16()")
+            raise ValueError("multiple P2 camera-write guards in bus_wr16()")
+        if any(p.search(body) for p in OLD_BLOCKS):
+            raise ValueError("old camera-offset code remains alongside the P2 guard")
         return source, False
-    old_safe = list(OLD_SAFE_BLOCK.finditer(body))
-    legacy = list(LEGACY_BLOCK.finditer(body))
-    if len(old_safe) + len(legacy) > 1:
-        raise ValueError("multiple existing widescreen hooks in bus_wr16()")
-    existing = old_safe or legacy
+    existing = []
+    for pattern in OLD_BLOCKS:
+        existing.extend(pattern.finditer(body))
+    if len(existing) > 1:
+        raise ValueError("multiple existing camera hooks in bus_wr16()")
     if existing:
         m = existing[0]
         body = body[:m.start()] + HOOK.strip() + body[m.end():]
     else:
         m = ANCHOR.search(source)
         body = body[:m.end() - start] + HOOK + body[m.end() - start:]
-    if len(SAFE.findall(body)) != 1:
-        raise ValueError("failed to install exactly one P1-owned camera hook")
+    if len(SAFE.findall(body)) != 1 or any(p.search(body) for p in OLD_BLOCKS):
+        raise ValueError("failed to install one P2-only shared-camera guard")
     return source[:start] + body + source[end:], True
 
 def verify(source: str) -> str | None:
@@ -88,9 +95,9 @@ def verify(source: str) -> str | None:
     except ValueError as exc:
         return str(exc)
     if updated != source:
-        return "camera hook is not installed in the expected P1-owned form"
-    if len(SAFE.findall(body)) != 1 or OLD_SAFE_BLOCK.search(body) or LEGACY_BLOCK.search(body):
-        return "expected one P2-blocking hook and no old camera hooks"
+        return "camera guard is not installed in the expected form"
+    if len(SAFE.findall(body)) != 1 or any(p.search(body) for p in OLD_BLOCKS):
+        return "expected one P2 guard and no camera-offset modification"
     return None
 
 def main(argv: list[str]) -> int:
@@ -105,7 +112,7 @@ def main(argv: list[str]) -> int:
         problem = verify(source)
         if problem:
             print("ERROR: " + problem, file=sys.stderr); return 1
-        print("Genesis camera hook OK: P1 margin applied; P2 shared-camera writes blocked")
+        print("Genesis camera guard OK: P1 world values unchanged; P2 shared-camera writes blocked")
         return 0
     try:
         updated, changed = transform(source)
@@ -113,9 +120,9 @@ def main(argv: list[str]) -> int:
         print("ERROR: " + str(exc), file=sys.stderr); return 1
     if changed:
         path.write_text(updated, encoding="utf-8", newline="\n")
-        print("Installed P1-owned Genesis widescreen camera rule.")
+        print("Installed P2-only guard; P1 camera/world values remain unmodified.")
     else:
-        print("P1-owned Genesis widescreen camera rule already installed.")
+        print("P2-only camera guard already installed.")
     problem = verify(path.read_text(encoding="utf-8"))
     if problem:
         print("ERROR: " + problem, file=sys.stderr); return 1
