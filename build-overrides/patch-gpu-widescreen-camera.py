@@ -11,16 +11,16 @@ import sys
 from pathlib import Path
 
 ANCHOR = re.compile(
-    r"(?P<prefix>void\\s+bus_wr16\\s*\\(\\s*uint32_t\\s+a\\s*,\\s*uint16_t\\s+v\\s*\\)\\s*\\{\\s*a\\s*&=\\s*0xFFFFFF\\s*;)",
+    r"(?P<prefix>void\s+bus_wr16\s*\(\s*uint32_t\s+a\s*,\s*uint16_t\s+v\s*\)\s*\{\s*a\s*&=\s*0xFFFFFF\s*;)",
     re.MULTILINE,
 )
 SAFE = re.compile(
-    r"if\\s*\\(\\s*!\\s*md_coop_p2_active\\s*&&\\s*g_ws_margin\\s*>\\s*0\\s*&&\\s*"
-    r"\\(\\s*a\\s*==\\s*0xFFBC94u?\\s*\\|\\|\\s*a\\s*==\\s*0xFFBC96u?\\s*\\)\\s*\\)"
+    r"if\s*\(\s*!\s*md_coop_p2_active\s*&&\s*g_ws_margin\s*>\s*0\s*&&\s*"
+    r"\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)\s*\)"
 )
 LEGACY = re.compile(
-    r"if\\s*\\(\\s*g_ws_margin\\s*>\\s*0\\s*&&\\s*"
-    r"\\(\\s*a\\s*==\\s*0xFFBC94u?\\s*\\|\\|\\s*a\\s*==\\s*0xFFBC96u?\\s*\\)\\s*\\)"
+    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*&&\s*"
+    r"\(\s*a\s*==\s*0xFFBC94u?\s*\|\|\s*a\s*==\s*0xFFBC96u?\s*\)\s*\)"
 )
 HOOK = """
   /* Widescreen camera applies to P1/global scroll only; P2 has its own actor context. */
@@ -106,7 +106,7 @@ def main(argv: list[str]) -> int:
     except ValueError as exc:
         print("ERROR: " + str(exc), file=sys.stderr); return 1
     if changed:
-        path.write_text(updated, encoding="utf-8", newline="\\n")
+        path.write_text(updated, encoding="utf-8", newline="\n")
         print("Installed co-op-safe Genesis widescreen camera adjustment.")
     else:
         print("Co-op-safe Genesis widescreen camera adjustment already installed.")
