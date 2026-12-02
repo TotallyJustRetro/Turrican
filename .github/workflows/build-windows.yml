@@ -13,7 +13,7 @@ on:
           - "4"
         default: "3"
   push:
-    branches: [main, fix/genesis-controller-port-bits, feature/remember-rom-location, feature/audio-settings-and-icon, fix/quit-to-title-build210, fix/persist-game-options-and-gameplay-pause, fix/portable-settings-and-gameplay-pause, feature/imgui-level-builder-foundation, feature/level-builder-standalone-game-screen, feature/level-builder-maker-ui-vdp, feature/native-two-player-entity-refactor, feature/scalable-local-coop-slots, feature/gpu-renderer-verify]
+    branches: [main, fix/genesis-controller-port-bits, feature/remember-rom-location, feature/audio-settings-and-icon, fix/quit-to-title-build210, fix/persist-game-options-and-gameplay-pause, fix/portable-settings-and-gameplay-pause, feature/imgui-level-builder-foundation, feature/level-builder-standalone-game-screen, feature/level-builder-maker-ui-vdp, feature/native-two-player-entity-refactor, feature/scalable-local-coop-slots, feature/gpu-renderer-verify, feature/genesis-gpu-widescreen-coop]
     paths:
       - '.github/workflows/build-windows.yml'
       - 'build-overrides/**'
@@ -133,6 +133,17 @@ jobs:
           }
           Write-Host 'Installed updated in-game pause/options menu source.'
 
+          # Dedicated Genesis GPU widescreen test build: expanded-camera mode, GPU still OFF by default.
+          $configPath = Join-Path $project 'config.ini'
+          $configLines = Get-Content -LiteralPath $configPath
+          if (-not ($configLines | Where-Object { $_ -match '^aspect=' })) { throw 'config.ini has no active aspect setting.' }
+          $configLines = $configLines -replace '^aspect=.*', 'aspect=3'
+          Set-Content -LiteralPath $configPath -Value $configLines -Encoding UTF8
+          if ((Get-Content -LiteralPath $configPath | Where-Object { $_ -match '^aspect=' }) -ne 'aspect=3') {
+            throw 'Could not set the test build to WIDESCREEN aspect mode 3.'
+          }
+          Write-Host 'Genesis widescreen test build: Aspect = WIDESCREEN (3); GPU remains OFF by default.'
+
           "MEGATURRICAN_PROJECT=$project" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
 
@@ -241,6 +252,19 @@ jobs:
           python $patch $env:MEGATURRICAN_PROJECT
           if ($LASTEXITCODE -ne 0) { throw 'Installing the guarded native local co-op actor failed.' }
 
+      - name: Install P1-only Genesis widescreen camera offset
+        shell: pwsh
+        run: |
+          $patch = Join-Path $PWD 'build-overrides/patch-gpu-widescreen-camera.py'
+          python -m py_compile $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Genesis widescreen camera patch syntax validation failed.' }
+          python $patch $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the co-op-safe Genesis widescreen camera offset failed.' }
+          python $patch --verify $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Genesis widescreen camera hook verification failed.' }
+          python -m unittest discover -s tests -p test_gpu_widescreen_camera.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Genesis widescreen camera regression tests failed.' }
+
       - name: Install GPU VDP renderer (disabled by default)
         env:
           MT_GPU_REQUIRED: "1"
@@ -266,6 +290,34 @@ jobs:
           python $outputPath --verify $env:MEGATURRICAN_PROJECT
           if ($LASTEXITCODE -ne 0) { throw 'GPU VDP renderer post-install verification failed.' }
           Write-Host 'GPU VDP renderer is installed; runtime default remains OFF.'
+
+      - name: Upgrade Genesis GPU renderer to expanded widescreen output
+        shell: pwsh
+        run: |
+          $payloadDir = Join-Path $PWD 'build-overrides/gpu-widescreen-payload'
+          $parts = @('part-00.b64', 'part-01.b64', 'part-02.b64', 'part-03.b64')
+          $encodedParts = foreach ($part in $parts) {
+            $partPath = Join-Path $payloadDir $part
+            if (-not (Test-Path -LiteralPath $partPath)) { throw "Missing GPU widescreen renderer payload part: $part" }
+            (Get-Content -LiteralPath $partPath -Raw).Trim()
+          }
+          $compressed = [Convert]::FromBase64String(($encodedParts -join ''))
+          $inputStream = [System.IO.MemoryStream]::new($compressed)
+          $outputPath = Join-Path $env:RUNNER_TEMP 'patch-gpu-renderer-widescreen.py'
+          $outputStream = [System.IO.File]::Create($outputPath)
+          $gzipStream = [System.IO.Compression.GZipStream]::new($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          try { $gzipStream.CopyTo($outputStream) } finally { $gzipStream.Dispose(); $outputStream.Dispose(); $inputStream.Dispose() }
+          $actualHash = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne '14eaf666d4fbf6c97ac84ecb845afdaa892b4f5b5a5b76199de4c01ec4e73119') {
+            throw "GPU widescreen renderer installer SHA-256 mismatch: $actualHash"
+          }
+          python -m py_compile $outputPath
+          if ($LASTEXITCODE -ne 0) { throw 'GPU widescreen renderer installer syntax validation failed.' }
+          python $outputPath $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing expanded Genesis GPU VDP widescreen rendering failed.' }
+          python $outputPath --verify $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Expanded Genesis GPU VDP renderer verification failed.' }
+          Write-Host 'Expanded Genesis GPU renderer installed; GPU runtime remains OFF by default.'
 
       - name: Generate built-in Maker sprite descriptor index
         shell: pwsh
