@@ -22,7 +22,7 @@ void bus_wr16(uint32_t a, uint16_t v){ a &= 0xFFFFFF;
         updated, changed = module.transform(self.source)
         self.assertTrue(changed)
         self.assertIsNone(module.verify(updated))
-        self.assertEqual(updated.count("!md_coop_p2_active"), 1)
+        self.assertIn("if (md_coop_p2_active) return;", updated)
         self.assertEqual(updated.count("FFBC94u"), 1)
     def test_guards_existing_legacy_hook(self):
         legacy = self.source.replace(
@@ -33,6 +33,17 @@ void bus_wr16(uint32_t a, uint16_t v){ a &= 0xFFFFFF;
         self.assertTrue(changed)
         self.assertIsNone(module.verify(updated))
         self.assertEqual(updated.count("FFBC94"), 1)
+    def test_upgrades_previous_p1_only_hook(self):
+        previous = self.source.replace(
+            "  if(a >= 0xC00000",
+            "  if (!md_coop_p2_active && g_ws_margin > 0 && (a == 0xFFBC94u || a == 0xFFBC96u)) v = (uint16_t)((int16_t)v - g_ws_margin);\\n  if(a >= 0xC00000"
+        )
+        updated, changed = module.transform(previous)
+        self.assertTrue(changed)
+        self.assertIsNone(module.verify(updated))
+        self.assertIn("if (md_coop_p2_active) return;", updated)
+        self.assertNotIn("!md_coop_p2_active &&", updated)
+
     def test_idempotent(self):
         first, _ = module.transform(self.source)
         second, changed = module.transform(first)
@@ -44,17 +55,20 @@ void bus_wr16(uint32_t a, uint16_t v){ a &= 0xFFFFFF;
     def test_rejects_ambiguous_bus_function(self):
         with self.assertRaisesRegex(ValueError, "expected one bus_wr16"):
             module.transform(self.source + "void bus_wr16(uint32_t a, uint16_t v){}\n")
-    def test_primary_only_offset_semantics(self):
-        def adjust(value, address, margin, p2):
-            if not p2 and margin > 0 and address in (0xFFBC94, 0xFFBC96):
-                return (value - margin) & 0xFFFF
+    def test_p1_camera_is_shifted_and_p2_writes_are_discarded(self):
+        def bus_write(value, address, margin, p2):
+            if address in (0xFFBC94, 0xFFBC96):
+                if p2:
+                    return None
+                if margin > 0:
+                    return (value - margin) & 0xFFFF
             return value & 0xFFFF
-        self.assertEqual(adjust(100, 0xFFBC94, 60, False), 40)
-        self.assertEqual(adjust(100, 0xFFBC96, 60, False), 40)
-        self.assertEqual(adjust(100, 0xFFBC94, 60, True), 100)
-        self.assertEqual(adjust(100, 0xFFBC96, 60, True), 100)
-        self.assertEqual(adjust(100, 0xFFBC92, 60, False), 100)
-        self.assertEqual(adjust(100, 0xFFBC94, 0, False), 100)
+        self.assertEqual(bus_write(100, 0xFFBC94, 60, False), 40)
+        self.assertEqual(bus_write(100, 0xFFBC96, 60, False), 40)
+        self.assertIsNone(bus_write(100, 0xFFBC94, 60, True))
+        self.assertIsNone(bus_write(100, 0xFFBC96, 60, True))
+        self.assertEqual(bus_write(100, 0xFFBC92, 60, True), 100)
+        self.assertEqual(bus_write(100, 0xFFBC94, 0, False), 100)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
