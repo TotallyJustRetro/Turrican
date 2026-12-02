@@ -135,6 +135,395 @@ jobs:
 
           "MEGATURRICAN_PROJECT=$project" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+          # This is a dedicated widescreen test branch. Boot into the actual
+          # expanded-camera aspect mode, not the separate stretch-to-window mode.
+          $configPath = Join-Path $project 'config.ini'
+          if (-not (Test-Path -LiteralPath $configPath)) { throw 'config.ini is missing.' }
+          $configText = Get-Content -LiteralPath $configPath -Raw
+          if ($configText -notmatch '(?m)^aspect=') { throw 'config.ini has no active aspect setting to update.' }
+          $configText = [regex]::Replace($configText, '(?m)^aspect=.*
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow for Windows icon conversion
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check Pillow
+          if ($LASTEXITCODE -ne 0) { throw 'Installing Pillow for icon conversion failed.' }
+
+      - name: Apply Genesis controller UI and native mappings
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/patch-controller-menu.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Applying Genesis controller changes failed.' }
+
+      - name: Add independent P1-P4 controller inputs
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/patch-dual-controller.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Applying independent P1/P2 controller profiles failed.' }
+
+      - name: Apply launcher audio options and game icon
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/patch-audio.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Applying audio and icon changes failed.' }
+          python (Join-Path $PWD 'build-overrides/patch-video-renderer.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Applying launcher video renderer selection failed.' }
+
+      - name: Verify launcher video renderer selection
+        shell: pwsh
+        run: |
+          $launcherMain = Get-Content (Join-Path $env:MEGATURRICAN_PROJECT 'launcher/main.js') -Raw
+          $launcherPreload = Get-Content (Join-Path $env:MEGATURRICAN_PROJECT 'launcher/preload.js') -Raw
+          $launcherHtml = Get-Content (Join-Path $env:MEGATURRICAN_PROJECT 'launcher/index.html') -Raw
+          $launcherVideo = Get-Content (Join-Path $env:MEGATURRICAN_PROJECT 'launcher/video-settings.js') -Raw
+          $runtimeMain = Get-Content (Join-Path $env:MEGATURRICAN_PROJECT 'runtime/sdl_main.c') -Raw
+          foreach ($marker in @('const childEnv = {', "childEnv.SDL_RENDER_DRIVER = 'opengl'", "childEnv.SDL_RENDER_DRIVER = 'direct3d11'", 'delete childEnv.SDL_RENDER_DRIVER')) {
+            if (-not $launcherMain.Contains($marker)) { throw "Renderer process handoff is missing: $marker" }
+          }
+          foreach ($marker in @('id="t-video"', 'videoRenderer', 'video-settings.js', 'getMegaTurricanVideoSettings()')) {
+            if (-not $launcherHtml.Contains($marker)) { throw "Launcher Video Options UI is missing: $marker" }
+          }
+          foreach ($marker in @('videoRefreshDiagnostics', 'videoRendererDiagnostics')) {
+            if (-not $launcherHtml.Contains($marker)) { throw "Launcher renderer diagnostics UI is missing: $marker" }
+          }
+          if (-not $launcherVideo.Contains('rendererDiagnostics')) { throw 'Renderer diagnostics UI logic is missing from video-settings.js.' }
+          if (-not $launcherPreload.Contains('md-renderer-diagnostics')) { throw 'Renderer diagnostics preload bridge is missing.' }
+          if (-not $launcherMain.Contains('md-renderer-diagnostics')) { throw 'Renderer diagnostics IPC handler is missing.' }
+          if ($launcherMain.Contains('SDL_RENDER_DRIVER: settings.renderer')) { throw 'Unsafe undefined SDL_RENDER_DRIVER assignment is still present.' }
+          foreach ($marker in @('SDL_GetRendererInfo', 'Renderer: %s', 'MegaTurrican-renderer.txt')) {
+            if (-not $runtimeMain.Contains($marker)) { throw "Actual SDL renderer readout is missing: $marker" }
+          }
+          foreach ($marker in @('MegaTurrican-renderer-performance.txt', 'SDL_GetPerformanceCounter', 'average_present_call_ms')) {
+            if (-not $runtimeMain.Contains($marker)) { throw "Renderer frame diagnostics are missing: $marker" }
+          }
+
+
+      - name: Embed Reborn intro and persistent title branding
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/patch-reborn-title.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Embedding the Reborn title animation failed.' }
+
+      - name: Install native VDP pause and controller menus
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/patch-native-game-menus.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing native VDP pause and controller menus failed.' }
+
+      - name: Install native gameplay cheats, continues patch, and save slots
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/patch-custom-runtime.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing native gameplay options and save slots failed.' }
+          python (Join-Path $PWD 'build-overrides/patch-custom-game-menus.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing native Extras menus failed.' }
+          python (Join-Path $PWD 'build-overrides/patch-rmlui-level-builder.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the RmlUi-only Level Builder failed.' }
+
+      - name: Inspect static recomp gameplay hooks
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/inspect-static-recomp.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Static recomp diagnostics failed.' }
+
+      - name: Install read-only local co-op descriptor trace
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/patch-coop-runtime-trace.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the read-only player descriptor trace failed.' }
+
+      - name: Install guarded native local co-op actor
+        env:
+          MT_COOP_PLAYERS: ${{ inputs.coop_players || '3' }}
+        shell: pwsh
+        run: |
+          $patch = Join-Path $PWD 'build-overrides/patch-local-coop-runtime.py'
+          python -m py_compile $patch
+          if ($LASTEXITCODE -ne 0) { throw 'The native local co-op patch failed Python syntax validation.' }
+          python $patch $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the guarded native local co-op actor failed.' }
+
+      - name: Install GPU VDP renderer (disabled by default)
+        env:
+          MT_GPU_REQUIRED: "1"
+        shell: pwsh
+        run: |
+          $payloadDir = Join-Path $PWD 'build-overrides/gpu-payload'
+          $parts = @('part-00.b64', 'part-01.b64', 'part-02.b64', 'part-03.b64')
+          $encodedParts = foreach ($part in $parts) {
+            $partPath = Join-Path $payloadDir $part
+            if (-not (Test-Path -LiteralPath $partPath)) { throw "Missing GPU renderer payload part: $part" }
+            (Get-Content -LiteralPath $partPath -Raw).Trim()
+          }
+          $compressed = [Convert]::FromBase64String(($encodedParts -join ''))
+          $inputStream = [System.IO.MemoryStream]::new($compressed)
+          $outputPath = Join-Path $env:RUNNER_TEMP 'patch-gpu-renderer.py'
+          $outputStream = [System.IO.File]::Create($outputPath)
+          $gzipStream = [System.IO.Compression.GZipStream]::new($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          try { $gzipStream.CopyTo($outputStream) } finally { $gzipStream.Dispose(); $outputStream.Dispose(); $inputStream.Dispose() }
+          python -m py_compile $outputPath
+          if ($LASTEXITCODE -ne 0) { throw 'GPU renderer installer failed Python syntax validation.' }
+          python $outputPath $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the optional GPU VDP renderer failed.' }
+          python $outputPath --verify $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'GPU VDP renderer post-install verification failed.' }
+          Write-Host 'GPU VDP renderer is installed; runtime default remains OFF.'
+
+      - name: Upgrade GPU renderer to expanded widescreen output (still disabled by default)
+        shell: pwsh
+        run: |
+          $payloadDir = Join-Path $PWD 'build-overrides/gpu-widescreen-payload'
+          $parts = @('part-00.b64', 'part-01.b64', 'part-02.b64', 'part-03.b64')
+          $encodedParts = foreach ($part in $parts) {
+            $partPath = Join-Path $payloadDir $part
+            if (-not (Test-Path -LiteralPath $partPath)) { throw "Missing widescreen renderer payload part: $part" }
+            (Get-Content -LiteralPath $partPath -Raw).Trim()
+          }
+          $compressed = [Convert]::FromBase64String(($encodedParts -join ''))
+          $inputStream = [System.IO.MemoryStream]::new($compressed)
+          $outputPath = Join-Path $env:RUNNER_TEMP 'patch-gpu-renderer-widescreen.py'
+          $outputStream = [System.IO.File]::Create($outputPath)
+          $gzipStream = [System.IO.Compression.GZipStream]::new($inputStream, [System.IO.Compression.CompressionMode]::Decompress)
+          try { $gzipStream.CopyTo($outputStream) } finally { $gzipStream.Dispose(); $outputStream.Dispose(); $inputStream.Dispose() }
+          $actualHash = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne '14eaf666d4fbf6c97ac84ecb845afdaa892b4f5b5a5b76199de4c01ec4e73119') {
+            throw "Widescreen renderer installer SHA-256 mismatch: $actualHash"
+          }
+          python -m py_compile $outputPath
+          if ($LASTEXITCODE -ne 0) { throw 'Widescreen GPU renderer installer failed Python syntax validation.' }
+          python $outputPath $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the expanded widescreen GPU renderer failed.' }
+          python $outputPath --verify $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Expanded widescreen GPU renderer post-install verification failed.' }
+          Write-Host 'Expanded GPU widescreen renderer installed; runtime default remains OFF.'
+
+      - name: Generate built-in Maker sprite descriptor index
+        shell: pwsh
+        run: |
+          python (Join-Path $PWD 'build-overrides/generate-maker-asset-catalog.py') $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Generating the Maker sprite descriptor index failed.' }
+
+      - name: Upload private runtime state report
+        uses: actions/upload-artifact@v4
+        with:
+          name: MegaTurrican-runtime-state-report
+          path: runtime-state-report.txt
+          retention-days: 3
+
+      - name: Compile native Windows game core
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd "$(cygpath -u "$GITHUB_WORKSPACE")/build-overrides"
+          windres MegaTurrican.rc -O coff -o "$(cygpath -u "$MEGATURRICAN_PROJECT")/MegaTurrican-icon.o"
+          cd "$(cygpath -u "$MEGATURRICAN_PROJECT")"
+          sdl_version="$(sdl2-config --version)"
+          IFS=. read -r sdl_major sdl_minor sdl_patch <<< "$sdl_version"
+          if (( sdl_major < 2 || (sdl_major == 2 && (sdl_minor < 0 || (sdl_minor == 0 && sdl_patch < 18))) )); then
+            echo "RmlUi SDL renderer backend requires SDL 2.0.18 or newer (found $sdl_version)."
+            exit 1
+          fi
+          mkdir -p _objects
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c recomp_gen.c -o _objects/recomp_gen.o
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c runtime/harness.c -o _objects/harness.o
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c runtime/vdp.c -o _objects/vdp.o
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c runtime/m68k_interp.c -o _objects/m68k_interp.o
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c runtime/z80.c -o _objects/z80.o
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c runtime/ym2612.c -o _objects/ym2612.o
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c runtime/psg.c -o _objects/psg.o
+          gcc -O0 -DMD_SDL -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable $(sdl2-config --cflags) -Iruntime -c runtime/sdl_main.c -o _objects/sdl_main.o
+          g++ -O2 -std=c++17 $(sdl2-config --cflags) -Iruntime -c runtime/mt_level_builder_model.cpp -o _objects/mt_level_builder_model.o
+          g++ -O2 -std=c++17 $(sdl2-config --cflags) -Iruntime -c runtime/mt_level_builder_importer.cpp -o _objects/mt_level_builder_importer.o
+          rmlui_source="$(cygpath -u "$RMLUI_SOURCE")"
+          rmlui_prefix="$(cygpath -u "$RMLUI_PREFIX")"
+          rmlui_includes="-I$rmlui_source/Include -I$rmlui_source/Backends -DRMLUI_SDL_VERSION_MAJOR=2 -DRMLUI_STATIC_LIB"
+          g++ -O2 -std=c++17 $(sdl2-config --cflags) $rmlui_includes -Iruntime -c runtime/mt_level_builder_rmlui.cpp -o _objects/mt_level_builder_rmlui.o
+          g++ -O2 -std=c++17 $(sdl2-config --cflags) $rmlui_includes -c "$rmlui_source/Backends/RmlUi_Platform_SDL.cpp" -o _objects/rmlui_platform_sdl.o
+          g++ -O2 -std=c++17 $(sdl2-config --cflags) $rmlui_includes -c "$rmlui_source/Backends/RmlUi_Renderer_SDL.cpp" -o _objects/rmlui_renderer_sdl.o
+          g++ _objects/*.o MegaTurrican-icon.o "$rmlui_prefix/lib/librmlui.a" -lassimp -lSDL2_image -lfreetype -lcomdlg32 $(sdl2-config --libs) -lm -static-libgcc -static-libstdc++ -mwindows -o MegaTurrican.exe
+          test -s MegaTurrican.exe
+          mkdir -p launcher/native
+          cp MegaTurrican.exe launcher/native/MegaTurrican.exe
+          cp /mingw64/bin/SDL2.dll launcher/native/SDL2.dll
+          # MSYS2 currently supplies SDL2 through sdl2-compat, which loads SDL3.dll dynamically.
+          # Dynamic LoadLibrary dependencies are invisible to objdump, so seed SDL3 explicitly.
+          test -s /mingw64/bin/SDL3.dll
+          cp /mingw64/bin/SDL3.dll launcher/native/SDL3.dll
+          declare -A seen=()
+          queue=(MegaTurrican.exe SDL2.dll SDL3.dll)
+          while ((${#queue[@]})); do
+            item="${queue[0]}"
+            queue=("${queue[@]:1}")
+            [[ -n "${seen[$item]:-}" ]] && continue
+            seen[$item]=1
+            source_file="/mingw64/bin/$item"
+            [[ "$item" == "MegaTurrican.exe" ]] && source_file="$PWD/MegaTurrican.exe"
+            [[ -f "$source_file" ]] || continue
+            while read -r dep; do
+              [[ -n "$dep" ]] || continue
+              dep_path="/mingw64/bin/$dep"
+              if [[ -f "$dep_path" && ! -f "launcher/native/$dep" ]]; then
+                cp "$dep_path" "launcher/native/$dep"
+                queue+=("$dep")
+              fi
+            done < <(objdump -p "$source_file" | awk '/DLL Name:/ {print $3}')
+          done
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate launcher ROM persistence code
+        shell: pwsh
+        run: |
+          $launcher = Join-Path $env:MEGATURRICAN_PROJECT 'launcher'
+          node --check (Join-Path $launcher 'main.js')
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher main.js syntax check failed.' }
+          node --check (Join-Path $launcher 'preload.js')
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher preload.js syntax check failed.' }
+          node --check (Join-Path $launcher 'video-settings.js')
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher video-settings.js syntax check failed.' }
+          $main = Get-Content (Join-Path $launcher 'main.js') -Raw
+          $preload = Get-Content (Join-Path $launcher 'preload.js') -Raw
+          $html = Get-Content (Join-Path $launcher 'index.html') -Raw
+          foreach ($marker in @('rom-settings-load-last', 'rom-settings-remember', 'rom-choose')) {
+            if (-not $main.Contains($marker)) { throw "Main process ROM persistence hook is missing: $marker" }
+          }
+          if (-not $preload.Contains("exposeInMainWorld('GenesisRom'")) { throw 'GenesisRom preload bridge is missing.' }
+          foreach ($marker in @('romDirectoryStatus', 'restoreRememberedROM', 'GenesisRom.choose')) {
+            if (-not $html.Contains($marker)) { throw "Launcher ROM persistence UI hook is missing: $marker" }
+          }
+
+      - name: Build portable Electron launcher
+        shell: pwsh
+        run: |
+          Push-Location (Join-Path $env:MEGATURRICAN_PROJECT 'launcher')
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
+          npm run dist -- --x64
+          if ($LASTEXITCODE -ne 0) { throw 'Electron packaging failed' }
+          Pop-Location
+
+      - name: Assemble the Windows package
+        shell: pwsh
+        run: |
+          $project = $env:MEGATURRICAN_PROJECT
+          $release = Join-Path $PWD 'release/MegaTurrican-Windows-x64'
+          New-Item -ItemType Directory -Force -Path $release | Out-Null
+          $launchers = Get-ChildItem (Join-Path $project 'launcher/dist') -Filter '*.exe' -File
+          if (-not $launchers) { throw 'Portable launcher executable was not produced.' }
+          foreach ($item in $launchers) { Copy-Item $item.FullName $release }
+          Copy-Item (Join-Path $project 'MegaTurrican.exe') $release
+          Get-ChildItem (Join-Path $project 'launcher/native') -Filter '*.dll' -File | Copy-Item -Destination $release
+          Copy-Item (Join-Path $project 'config.ini') $release
+          Copy-Item (Join-Path $project 'README.txt') $release
+          Copy-Item (Join-Path $env:RMLUI_SOURCE 'LICENSE.txt') (Join-Path $release 'RmlUi-LICENSE.txt')
+          $fontDir = Join-Path $release 'assets/fonts'
+          New-Item -ItemType Directory -Force -Path $fontDir | Out-Null
+          Copy-Item (Join-Path $env:RMLUI_SOURCE 'Samples/assets/LatoLatin-Regular.ttf') $fontDir
+          Copy-Item (Join-Path $env:RMLUI_SOURCE 'Samples/assets/LatoLatin-Bold.ttf') $fontDir
+          Copy-Item (Join-Path $env:RMLUI_SOURCE 'Samples/assets/LICENSE.txt') (Join-Path $release 'RmlUi-Sample-Fonts-LICENSE.txt')
+          $silkscreenRevision = '48cdb7d5f6c18e0e14b3c325c942f57afcb370bb'
+          $silkscreenBase = "https://raw.githubusercontent.com/googlefonts/silkscreen/$silkscreenRevision"
+          Invoke-WebRequest -Uri "$silkscreenBase/fonts/ttf/Silkscreen-Regular.ttf" -OutFile (Join-Path $fontDir 'Silkscreen-Regular.ttf')
+          Invoke-WebRequest -Uri "$silkscreenBase/fonts/ttf/Silkscreen-Bold.ttf" -OutFile (Join-Path $fontDir 'Silkscreen-Bold.ttf')
+          Invoke-WebRequest -Uri "$silkscreenBase/OFL.txt" -OutFile (Join-Path $release 'Silkscreen-OFL.txt')
+          if ((Get-Item (Join-Path $fontDir 'Silkscreen-Regular.ttf')).Length -ne 32220) { throw 'Silkscreen regular font download did not match the pinned asset.' }
+          if ((Get-Item (Join-Path $fontDir 'Silkscreen-Bold.ttf')).Length -ne 30632) { throw 'Silkscreen bold font download did not match the pinned asset.' }
+          if ((Get-Item (Join-Path $release 'Silkscreen-OFL.txt')).Length -ne 4394) { throw 'Silkscreen font license download did not match the pinned asset.' }
+          $turricanFontUrl = 'https://fontstruct.com/font_archives/download/2448475/otf'
+          $turricanArchivePath = Join-Path $env:RUNNER_TEMP 'Turrican3-MegaTurrican-FontStruct.zip'
+          $turricanExtractPath = Join-Path $env:RUNNER_TEMP 'Turrican3-MegaTurrican-FontStruct'
+          Invoke-WebRequest -Uri $turricanFontUrl -Headers @{ Referer = 'https://fontstruct.com/fontstructions/download/2448475'; 'User-Agent' = 'Mozilla/5.0' } -OutFile $turricanArchivePath
+          $turricanArchiveBytes = [System.IO.File]::ReadAllBytes($turricanArchivePath)
+          if ($turricanArchiveBytes.Length -lt 4) { throw 'FontStruct archive download is unexpectedly small.' }
+          $zipSignature = [System.Text.Encoding]::ASCII.GetString($turricanArchiveBytes, 0, 2)
+          if ($zipSignature -ne 'PK') { throw "FontStruct download is not a ZIP archive (signature: $zipSignature)." }
+          Expand-Archive -LiteralPath $turricanArchivePath -DestinationPath $turricanExtractPath -Force
+          $turricanCandidates = @(Get-ChildItem -Path $turricanExtractPath -Recurse -File | Where-Object { $_.Extension -in @('.otf', '.ttf') })
+          if ($turricanCandidates.Count -eq 0) { throw 'FontStruct archive contains no OTF or TTF font file.' }
+          $turricanSourceFont = $turricanCandidates | Sort-Object @{ Expression = { if ($_.Extension -eq '.otf') { 0 } else { 1 } } }, FullName | Select-Object -First 1
+          $turricanFontPath = Join-Path $fontDir 'Turrican3-MegaTurrican.otf'
+          Copy-Item -LiteralPath $turricanSourceFont.FullName -Destination $turricanFontPath -Force
+          $turricanFontBytes = [System.IO.File]::ReadAllBytes($turricanFontPath)
+          if ($turricanFontBytes.Length -lt 1024) { throw 'The extracted Mega Turrican display font is unexpectedly small.' }
+          $turricanFontSignature = [System.Text.Encoding]::ASCII.GetString($turricanFontBytes, 0, 4)
+          $validSfntSignature = ($turricanFontSignature -eq 'OTTO') -or ($turricanFontSignature -eq 'true') -or ($turricanFontSignature -eq 'typ1') -or ($turricanFontBytes[0] -eq 0 -and $turricanFontBytes[1] -eq 1 -and $turricanFontBytes[2] -eq 0 -and $turricanFontBytes[3] -eq 0)
+          if (-not $validSfntSignature) { throw "Extracted Mega Turrican font is not a valid OpenType/TrueType font (signature: $turricanFontSignature)." }
+          Write-Host "Using Mega Turrican font file: $($turricanSourceFont.Name) ($($turricanFontBytes.Length) bytes)." 
+          python -c "from PIL import ImageFont; import sys; f=ImageFont.truetype(sys.argv[1], 18); print('Validated Mega Turrican font with FreeType:', f.getbbox('MEGA TURRICAN'))" "$turricanFontPath"
+          if ($LASTEXITCODE -ne 0) { throw 'Pillow/FreeType could not parse the extracted Mega Turrican font.' }
+          @'
+          Font: Turrican 3 / Mega Turrican
+          Typeface recreation: Patrick H. Lauke (redux)
+          Source: https://fontstruct.com/fontstructions/show/2448475/turrican-3-mega-turrican
+          Download source: https://fontstruct.com/fontstructions/download/2448475
+          License: Creative Commons Attribution 3.0 (CC BY 3.0)
+          License text: https://creativecommons.org/licenses/by/3.0/
+          Attribution: Turrican 3 / Mega Turrican by Patrick H. Lauke (redux), via FontStruct, licensed under CC BY 3.0.
+          The font file is included unmodified.
+          '@ | Set-Content -Encoding UTF8 (Join-Path $release 'Turrican-Font-Attribution.txt')
+          $makerDir = Join-Path $release 'assets/maker'
+          New-Item -ItemType Directory -Force -Path $makerDir | Out-Null
+          Copy-Item (Join-Path $PWD 'build-overrides/level-builder/editor.rml') $makerDir
+          Copy-Item (Join-Path $PWD 'build-overrides/level-builder/editor.rcss') $makerDir
+          @'
+          START HERE: run the MegaTurricanLauncher portable executable.
+          In the launcher, browse to your own Mega Drive ROM and press LAUNCH MEGA TURRICAN.
+          The ROM is read locally and is not uploaded.
+          '@ | Set-Content -Encoding UTF8 (Join-Path $release 'START-HERE.txt')
+          Compress-Archive -Path (Join-Path $release '*') -DestinationPath (Join-Path $PWD 'MegaTurrican-Windows-x64.zip') -CompressionLevel Optimal
+
+      - name: Verify Windows package contents
+        shell: pwsh
+        run: |
+          $zipPath = Join-Path $PWD 'MegaTurrican-Windows-x64.zip'
+          if (-not (Test-Path $zipPath)) { throw 'Windows package ZIP was not created.' }
+          $entries = @(tar -tf $zipPath)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify Windows package ZIP.' }
+          if (-not ($entries | Where-Object { $_ -like '*MegaTurricanLauncher*.exe' })) { throw 'Portable launcher EXE is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*MegaTurrican.exe' })) { throw 'Native game EXE is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*SDL2.dll' })) { throw 'SDL2 compatibility runtime is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*SDL3.dll' })) { throw 'SDL3 runtime required by SDL2-compat is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*assets/fonts/LatoLatin-Regular.ttf' })) { throw 'Bundled RmlUi regular font is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*assets/fonts/LatoLatin-Bold.ttf' })) { throw 'Bundled RmlUi bold font is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*assets/fonts/Silkscreen-Regular.ttf' })) { throw 'Bundled Silkscreen regular font is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*assets/fonts/Silkscreen-Bold.ttf' })) { throw 'Bundled Silkscreen bold font is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*Silkscreen-OFL.txt' })) { throw 'Silkscreen font license is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*assets/fonts/Turrican3-MegaTurrican.otf' })) { throw 'Mega Turrican display font is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*Turrican-Font-Attribution.txt' })) { throw 'Mega Turrican display font attribution is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*assets/maker/editor.rml' })) { throw 'RmlUi Maker document is missing from the package.' }
+          if (-not ($entries | Where-Object { $_ -like '*assets/maker/editor.rcss' })) { throw 'RmlUi Maker stylesheet is missing from the package.' }
+          Write-Host 'Verified EXEs, SDL runtimes, and Maker fonts in Windows package:'
+          $entries | Where-Object { $_ -like '*.exe' -or $_ -like '*.dll' } | ForEach-Object { Write-Host "  $_" }
+
+      - name: Upload ready-to-run Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: MegaTurrican-Windows-x64
+          path: MegaTurrican-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish downloadable GitHub release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = "windows-build-$env:GITHUB_RUN_NUMBER"
+          gh release create $tag (Join-Path $PWD 'MegaTurrican-Windows-x64.zip') --title "Mega Turrican Windows x64 - build $env:GITHUB_RUN_NUMBER" --notes "Portable Windows x64 build. Extract the ZIP, run MegaTurricanLauncher, and select your own Mega Drive ROM. No ROM is included." --prerelease
+, 'aspect=3', 1)
+          Set-Content -LiteralPath $configPath -Value $configText -NoNewline -Encoding UTF8
+          if ((Get-Content -LiteralPath $configPath | Where-Object { $_ -match '^aspect=' }) -ne 'aspect=3') {
+            throw 'Could not set the test build default to Aspect = WIDESCREEN (3).'
+          }
+          Write-Host 'Experimental widescreen build default: Aspect = WIDESCREEN (3), GPU mode remains OFF.'
 
       - name: Set up Python for build patches
         uses: actions/setup-python@v5
