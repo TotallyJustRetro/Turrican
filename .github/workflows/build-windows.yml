@@ -127,10 +127,6 @@ jobs:
             New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
             Copy-Item -LiteralPath $src -Destination $dst
           }
-          $inspectZip = Join-Path $env:RUNNER_TEMP 'mt-source-inspection.zip'
-          Compress-Archive -Path (Join-Path $inspectRoot '*') -DestinationPath $inspectZip -CompressionLevel Optimal
-          "MT_SOURCE_INSPECTION_ZIP=$inspectZip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
           # Install the updated in-game pause/options menu from the supplied WindowsPort source.
           $menuPayload = Join-Path $PWD 'build-overrides/ingame-menu-sdl_main.c.gz.b64'
           if (-not (Test-Path -LiteralPath $menuPayload)) { throw 'Updated in-game menu source payload is missing.' }
@@ -147,6 +143,14 @@ jobs:
             throw "Updated in-game menu source checksum mismatch: $menuHash"
           }
           Write-Host 'Installed updated in-game pause/options menu source.'
+
+          # Keep the menu-source baseline separately so the widescreen port can be
+          # merged without discarding the newer pause/options menu changes.
+          $menuCopy = Join-Path $inspectRoot 'runtime/sdl_main.menu.c'
+          Copy-Item -LiteralPath $menuSourcePath -Destination $menuCopy
+          $inspectZip = Join-Path $env:RUNNER_TEMP 'mt-source-inspection.zip'
+          Compress-Archive -Path (Join-Path $inspectRoot '*') -DestinationPath $inspectZip -CompressionLevel Optimal
+          "MT_SOURCE_INSPECTION_ZIP=$inspectZip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
           # Dedicated Genesis GPU widescreen test build: expanded-camera mode, GPU still OFF by default.
           $configPath = Join-Path $project 'config.ini'
