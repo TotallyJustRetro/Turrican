@@ -1,0 +1,1 @@
+The feature/gpu-widescreen-handoff test branch builds config.ini with aspect=3 (WIDESCREEN). This is the genuine expanded-camera mode, not aspect=2 (STRETCH). GPU renderer mode is still OFF by default; test it separately with MegaTurrican-gpu.txt set to verify, then on.
