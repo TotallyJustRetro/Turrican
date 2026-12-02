@@ -63,8 +63,6 @@ def transform(source: str) -> tuple[str,bool]:
                 raise ValueError(f"{address} map-stream read anchor missing or already altered unexpectedly")
         else:
             raise ValueError(f"multiple {address} map-stream reads found in f_DAF6")
-    if fn==source[start:end] and "extern int g_ws_margin;" in source:
-        changed=False
     source=source[:start]+fn+source[end:]
     return source,changed
 
