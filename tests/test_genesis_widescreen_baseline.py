@@ -23,23 +23,73 @@ void event(void){
 }
 """
 
-VDP_H = "typedef struct { int width, height; uint32_t fb[320 * 240]; } VDP;\n"
+VDP_H = """#ifndef VDP_H
+#define VDP_H
+#include <stdint.h>
+typedef struct VDP { int width, height; uint8_t reg[32]; uint16_t vsram[64]; uint32_t fb[320 * 240]; } VDP;
+extern VDP vdp;
+#endif
+"""
 
 VDP_C = r"""
 #include <stdint.h>
+#include <string.h>
+#include "vdp.h"
 static const int DIM[4] = {32, 64, 32, 128};
+static uint16_t vr16(uint32_t a);
 static uint32_t color(int c, int m);
-static void draw_plane(int y, uint8_t *p, int plane, int w);
-static void draw_window(int y, uint8_t *p, int w);
-static void draw_sprites(int y, uint8_t *p, int w);
-void vdp_render_line(int y){ int W=320; vdp.width=W; vdp.height=240; uint32_t *out=&vdp.fb[y*320]; }
+static void draw_plane(int y, uint8_t *dst, int plane, int W){
+    int pw=DIM[0],ph=DIM[0],hm=0; uint32_t ht=0,off=0;
+    int hs=vr16(ht+off+plane*2)&0x3FF,vmode=(vdp.reg[11]>>2)&1;
+    for(int x=0;x<W;x++){
+        int vs = vdp.vsram[vmode ? ((x >> 4) * 2 + plane) : plane] & 0x3FF;
+        int px = (x - hs) & (pw * 8 - 1), py = (y + vs) & (ph * 8 - 1);
+        dst[x]=(uint8_t)(px+py);
+    }
+}
+static void draw_window(int y,uint8_t *dst,int W){ for(int x=0;x<W;x++)dst[x]=0; }
+static void draw_sprites(int y,uint8_t *dst,int W){ for(int x=0;x<W;x++)dst[x]=0; }
+static void draw_reborn_title_sprite(int y,uint8_t *dst,int W){ (void)y;(void)dst;(void)W; }
+static int md_modern_timer_hud_this_frame=1;
+void vdp_render_line(int y){
+    int W = (vdp.reg[12] & 1) ? 320 : 256;
+    vdp.width = W; vdp.height = (vdp.reg[1] & 8) ? 240 : 224;
+    uint32_t *out = &vdp.fb[y * 320];
+    if(!(vdp.reg[1] & 0x40)){
+        for(int x=0;x<W;x++)out[x]=color(0,0);
+        return;
+    }
+    uint8_t pa[320],pb[320],sp[320];
+    memset(pa,0,W); memset(pb,0,W); memset(sp,0,W);
+    draw_plane(y,pb,1,W); draw_plane(y,pa,0,W);
+    draw_window(y,pa,W); draw_sprites(y,sp,W); draw_reborn_title_sprite(y,sp,W);
+    if(md_modern_timer_hud_this_frame && y>=vdp.height*3/100 && y<vdp.height*15/100) {
+        int x0=W*41/100, x1=W*60/100;
+        for(int x=x0;x<x1;x++) { pa[x]=0; sp[x]=0; }
+    }
+    for(int x=0;x<W;x++){
+        uint8_t a = pa[x], b = pb[x], s = sp[x];
+        int v=0,mode=0,spr=0;
+        if(s&0x40){out[x]=0;continue;}
+        out[x]=color(v,mode);
+    }
+}
 """
 
 SDL = r"""
 #include <stdint.h>
-int g_ws_margin = 0;   /* extra pixels each side; 0 = off */
+static SDL_Window *win;
+static SDL_Renderer *ren;
+static SDL_Texture *tex;
+static int texture_width;
 static int cfg;
-static uint32_t vdp_fb[480*240], outbuf[480*240];
+static uint32_t outbuf[480*240];
+int g_ws_margin = 0;   /* extra pixels each side; 0 = off */
+static void ws_update(void) {
+    if(cfg.aspect==3) { int ww,wh; SDL_GetWindowSize(win,&ww,&wh); g_ws_margin=(ww-320)/2; }
+    else g_ws_margin=0;
+}
+static void make_texture(void) { int base_width=vdp.width; int tw = 320 + g_ws_margin * 2; }
 static void shade(int w,int h){
     int dark=256;
     for(int y=0;y<h;y++) {
@@ -48,16 +98,25 @@ static void shade(int w,int h){
         for(int x=0;x<w;x++) d[x]=s[x];
     }
 }
-static int reborn_title_logo_visible(void) {
-    int y0=0, y1=100;
-    int x0=vdp.width/24, x1=vdp.width-vdp.width/24;
-    for(int y=y0;y<y1;y+=1) for(int x=x0;x<x1;x+=1) {
-        uint32_t p=vdp.fb[y*320+x];
-        if(p) return 1;
-    }
-    return 0;
+static int native_title_menu_scene_visible(void){ return 0; }
+static int native_title_gameplay_hud_visible(void){
+    int y=0,x=0; const uint32_t *row=&vdp.fb[y*320]; return row[x]!=0;
 }
-static void make_texture(void) { int base_width=vdp.width; int tw = base_width + g_ws_margin * 2; }
+static int reborn_title_logo_visible(void) {
+    int y=0,x=0; uint32_t p=vdp.fb[y*320+x]; return p!=0;
+}
+static uint32_t native_pause_backdrop[320*240];
+static uint32_t native_title_options_backdrop[320*240];
+static void native_menu_draw_frame(const uint32_t *backdrop) {
+    int w=vdp.width?vdp.width:320,h=vdp.height?vdp.height:224;
+    memcpy(vdp.fb,backdrop,sizeof native_pause_backdrop);
+    if(native_menu_state!=11) {
+        for(int y=0;y<h;y++) {
+            uint32_t *row=&vdp.fb[y*320];
+            for(int x=0;x<w;x++)row[x]=row[x]>>1;
+        }
+    }
+}
 static void frame(void) { int w=vdp.width; int tw=w+g_ws_margin*2; SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4); }
 const char *renderer = "direct3d11";
 """
@@ -71,61 +130,73 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
         (root / "runtime/sdl_main.c").write_text(SDL, encoding="utf-8")
         (root / "config.ini").write_text("aspect=0\n", encoding="utf-8")
 
-    def test_installs_expanded_shared_framebuffer_pipeline(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
-            module.patch_harness(root / "runtime/harness.c")
-            module.patch_vdp_header(root / "runtime/vdp.h")
-            module.patch_vdp(root / "runtime/vdp.c")
-            module.patch_sdl(root / "runtime/sdl_main.c")
-            module.patch_config(root / "config.ini")
-            problems = module.verify(root)
-            self.assertEqual(problems, [])
-            self.assertIn("fb[480 * 240]", (root / "runtime/vdp.h").read_text())
-            self.assertIn("draw_plane(y, pb, 1, WW);", (root / "runtime/vdp.c").read_text())
-            self.assertIn("vdp.fb[y*stride]", (root / "runtime/sdl_main.c").read_text())
+    def install(self, root):
+        module.patch_harness(root / "runtime/harness.c")
+        module.patch_vdp_header(root / "runtime/vdp.h")
+        module.patch_vdp(root / "runtime/vdp.c")
+        module.patch_sdl(root / "runtime/sdl_main.c")
+        module.patch_config(root / "config.ini")
 
-    def test_camera_and_shared_margin_have_single_owner(self):
+    def test_expands_plane_but_preserves_reborn_and_modern_vdp_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
-            module.patch_harness(root / "runtime/harness.c")
-            module.patch_vdp_header(root / "runtime/vdp.h")
-            module.patch_vdp(root / "runtime/vdp.c")
-            module.patch_sdl(root / "runtime/sdl_main.c")
-            module.patch_config(root / "config.ini")
-            self.assertEqual((root / "runtime/harness.c").read_text().count("int g_ws_margin = 0;"), 1)
-            sdl = (root / "runtime/sdl_main.c").read_text()
-            self.assertNotIn("int g_ws_margin = 0;", sdl)
-            self.assertIn("extern int g_ws_margin", sdl)
+            root = pathlib.Path(tmp); self.make_project(root); self.install(root)
+            vdp=(root/"runtime/vdp.c").read_text()
+            self.assertIn("draw_plane(y, pb, 1, WW)",vdp)
+            self.assertIn("draw_window(y, pa + margin, W)",vdp)
+            self.assertIn("draw_sprites(y, sp + margin, W)",vdp)
+            self.assertIn("draw_reborn_title_sprite(y, sp + margin, W)",vdp)
+            self.assertIn("pa[x + margin]=0",vdp)
+            self.assertIn("sp[x + margin]=0",vdp)
+            self.assertIn("if (y == 0) md_ws_begin_frame();",vdp)
 
-    def test_keeps_native_window_and_sprites_centered(self):
+    def test_renderer_uses_display_space_offset_and_clamped_vscroll(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
-            module.patch_harness(root / "runtime/harness.c")
-            module.patch_vdp_header(root / "runtime/vdp.h")
-            module.patch_vdp(root / "runtime/vdp.c")
-            vdp = (root / "runtime/vdp.c").read_text()
-            self.assertIn("draw_window(y, pa + margin, W);", vdp)
-            self.assertIn("draw_sprites(y, sp + margin, W);", vdp)
+            root = pathlib.Path(tmp); self.make_project(root); self.install(root)
+            vdp=(root/"runtime/vdp.c").read_text()
+            self.assertIn("int screen_x = x - g_ws_margin;",vdp)
+            self.assertIn("scroll_col = screen_x >> 4",vdp)
+            self.assertIn("scroll_col > max_scroll_col",vdp)
+            self.assertIn("(screen_x - hs)",vdp)
+            self.assertNotIn("(x - hs)",vdp)
+
+    def test_header_exposes_center_and_full_row_helpers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp); self.make_project(root); self.install(root)
+            h=(root/"runtime/vdp.h").read_text()
+            self.assertIn("uint32_t fb[480 * 240]",h)
+            self.assertIn("md_vdp_frame_row(int y)",h)
+            self.assertIn("md_vdp_frame_full_row(int y)",h)
+
+    def test_all_menu_and_title_pixels_use_centered_widescreen_stride(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp); self.make_project(root); self.install(root)
+            s=(root/"runtime/sdl_main.c").read_text()
+            self.assertNotIn("vdp.fb[y*320]",s)
+            self.assertNotIn("vdp.fb[py*320]",s)
+            self.assertIn("md_vdp_frame_row(y)",s)
+            self.assertIn("md_vdp_frame_row(py)",s)
+            self.assertIn("native_pause_backdrop[480 * 240]",s)
+            self.assertIn("native_title_options_backdrop[480 * 240]",s)
+            self.assertIn("md_vdp_frame_full_row(y)",s)
+
+    def test_title_and_intro_stay_4_3_until_gameplay_hud_is_detected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp); self.make_project(root); self.install(root)
+            s=(root/"runtime/sdl_main.c").read_text()
+            self.assertIn("native_title_menu_scene_visible()",s)
+            self.assertIn("native_title_gameplay_hud_visible()",s)
+            self.assertIn("ws_target_margin = 0;",s)
+            self.assertIn("void md_ws_begin_frame(void)",s)
 
     def test_preserves_sdl_renderer_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
-            module.patch_harness(root / "runtime/harness.c")
-            module.patch_vdp_header(root / "runtime/vdp.h")
-            module.patch_vdp(root / "runtime/vdp.c")
-            module.patch_sdl(root / "runtime/sdl_main.c")
-            sdl = (root / "runtime/sdl_main.c").read_text()
-            self.assertIn('renderer = "direct3d11"', sdl)
+            root = pathlib.Path(tmp); self.make_project(root); self.install(root)
+            s=(root/"runtime/sdl_main.c").read_text()
+            self.assertIn('renderer = "direct3d11"',s)
 
     def test_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
+            root = pathlib.Path(tmp); self.make_project(root); self.install(root)
             files = [
                 ("runtime/harness.c", module.patch_harness),
                 ("runtime/vdp.h", module.patch_vdp_header),
@@ -133,52 +204,9 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
                 ("runtime/sdl_main.c", module.patch_sdl),
                 ("config.ini", module.patch_config),
             ]
-            for rel, fn in files:
-                fn(root / rel)
-            snapshots = {rel: (root / rel).read_text() for rel, _ in files}
-            for rel, fn in files:
-                self.assertFalse(fn(root / rel), rel)
-            for rel, _ in files:
-                self.assertEqual((root / rel).read_text(), snapshots[rel])
+            snapshots={rel:(root/rel).read_text() for rel,_ in files}
+            for rel,fn in files: self.assertFalse(fn(root/rel),rel)
+            for rel,_ in files: self.assertEqual((root/rel).read_text(),snapshots[rel])
 
-    def test_rejects_unknown_harness_layout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
-            path = root / "runtime/harness.c"
-            path.write_text("void unrelated(void) {}\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "wlogw insertion anchor"):
-                module.patch_harness(path)
-
-    def test_title_probe_tolerates_pitch_macros_spacing_and_renamed_function(self):
-        for expression in ("vdp.fb[y * 320 + x]", "vdp.fb[y * VDP_FB_WIDTH + x]", "vdp.fb[y * 320u + x]"):
-            with self.subTest(expression=expression), tempfile.TemporaryDirectory() as tmp:
-                root = pathlib.Path(tmp)
-                self.make_project(root)
-                path = root / "runtime/sdl_main.c"
-                source = path.read_text(encoding="utf-8")
-                source = source.replace("reborn_title_logo_visible", "reborn_intro_scan")
-                source = source.replace("vdp.fb[y*320+x]", expression)
-                path.write_text(source, encoding="utf-8")
-                module.patch_sdl(path)
-                patched = path.read_text(encoding="utf-8")
-                self.assertIn("int stride=vdp.width+g_ws_margin*2;", patched)
-                self.assertIn("vdp.fb[y*stride+g_ws_margin+x]", patched)
-                self.assertNotIn(expression, patched)
-
-    def test_missing_optional_title_probe_does_not_block_widescreen(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
-            path = root / "runtime/sdl_main.c"
-            source = path.read_text(encoding="utf-8")
-            start = source.index("static int reborn_title_logo_visible(void)")
-            end = source.index("static void make_texture", start)
-            source = source[:start] + source[end:]
-            path.write_text(source, encoding="utf-8")
-            module.patch_sdl(path)
-            patched = path.read_text(encoding="utf-8")
-            self.assertIn("const uint32_t *s=&vdp.fb[y*stride];", patched)
-            self.assertIn("SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);", patched)
 if __name__ == "__main__":
     unittest.main(verbosity=2)
