@@ -72,3 +72,12 @@ See `CLAUDE-GPU-WIDESCREEN-HANDOFF.md` for the step-by-step integration instruct
 The real installer is stored in `build-overrides/gpu-widescreen-payload/part-00.b64` through `part-03.b64`. The Windows workflow reconstructs it at build time, validates the reconstructed source SHA-256 (`14eaf666d4fbf6c97ac84ecb845afdaa892b4f5b5a5b76199de4c01ec4e73119`), installs it immediately after the Stage 2 GPU renderer, and runs the installer's `--verify` check against the decrypted project.
 
 The workflow runs only from the experimental `feature/gpu-widescreen-handoff` branch (or when manually dispatched there); the stable co-op branch and `main` are not changed. The resulting Windows build is for testing only. GPU mode remains OFF by default, so the existing software renderer remains the runtime default.
+
+## GitHub branch validation (December 2, 2026)
+
+- Windows x64 build #702 completed successfully on `feature/gpu-widescreen-handoff`: the GPU renderer install, expanded-widescreen upgrade and post-install verification passed; the native game core compiled; portable launcher packaging, Windows package assembly, and package-content verification passed; the `MegaTurrican-Windows-x64` artifact was uploaded.
+- GPU widescreen renderer tests workflow #4 completed successfully: archive SHA-256 verified; renderer suite passed 1,496/1,496 assertions; both GPU glue suites passed; original `runtime/vdp.c` parity passed 120 cases with zero pixel mismatches. The script runs under AddressSanitizer and UndefinedBehaviorSanitizer.
+- Download the Windows build from the Actions artifact on build #702: [Windows build #702](https://github.com/TotallyJustRetro/Turrican/actions/runs/46968804227).
+- Test sources are stored under `tests/gpu-widescreen-source-payload/` and expanded by `.github/workflows/gpu-widescreen-tests.yml`.
+- The Windows artifact was built from commit `6c49df87e8676c852dce94491c03a84fabb27157`; later commits on this branch only add portable test sources and documentation/workflow files.
+- No live gameplay validation has been done. GPU rendering remains OFF by default, and no speedup is claimed.
