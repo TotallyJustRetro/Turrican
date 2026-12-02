@@ -1,29 +1,32 @@
 # Genesis GPU widescreen integration
 
 **Branch:** `feature/genesis-gpu-widescreen-coop`  
-**Status:** experimental, isolated from `main` and the stable co-op baseline.
+**Status:** experimental; isolated from `main` and the stable co-op baseline.
 
 ## Source of truth and destination
 
-The December 2 WindowsPort source supplied by the user is the behavioral reference for the corrected original-port widescreen behavior. Its changes are not copied wholesale into the new renderer.
+The supplied December 2 original WindowsPort source is used as the behavioral reference for its corrected expanded-camera widescreen implementation. Its code is not transplanted wholesale.
 
-The destination is the optional **Genesis GPU VDP renderer** installed by `build-overrides/gpu-payload`. The SDL renderer preference (`auto`, `opengl`, or `direct3d11`) is only the final SDL presentation backend. This work does not modify the Direct3D 11 renderer-selection path.
+The destination is the optional **Genesis GPU VDP renderer** installed by `build-overrides/gpu-payload`. The SDL renderer preference (`auto`, `opengl`, or `direct3d11`) is only the final presentation backend. This work does not modify the Direct3D 11 renderer-selection path.
 
-## Two parts of the widescreen behavior
+## Widescreen behavior
 
-1. **Camera scroll adjustment in the emulated game bus.** The original fix adjusts primary/global scroll writes to `$FFBC94` and `$FFBC96` by the active widescreen margin. The co-op integration installs this after the local co-op runtime and guards it with `!md_coop_p2_active`. P2 actor execution shares the same `bus_wr16()` entry point, so P2 writes must not change the global P1 camera.
-2. **Expanded Genesis GPU VDP output.** The widened shader keeps native H32/H40 VDP width (256/320 pixels), renders Plane A/B across the widened output, and centers the window plane and sprites on the native playfield. The margin is passed from the existing widescreen geometry to the GPU snapshot. The scroll offset is applied in the bus write once; the shader must not subtract the margin a second time.
+The corrected feature is a coordinated change across three layers:
 
-The test build sets `aspect=3` (WIDESCREEN). The original runtime window opens at 960×720, so at that 4:3 size the calculated margin is zero; resize the game window wider than 4:3 or use fullscreen on a widescreen display to reveal the extra columns. The margin is calculated from the window geometry. GPU mode remains OFF by default and can be tested separately.
+1. **Shared camera margin and CPU bus.** `g_ws_margin` is owned by `runtime/harness.c` and is set by the existing SDL window-geometry calculation. Writes to `$FFBC94` and `$FFBC96` subtract that margin so the game scrolls into the additional level columns. In co-op this is guarded by `!md_coop_p2_active`; P2 actor execution shares the same bus entry point and must not change P1's global camera.
+2. **Expanded VDP rendering.** The VDP buffer grows to 480×240. Plane A/B render across `W + 2 * margin`; the native-width window plane and sprites remain centered. The software VDP path is retained as fallback.
+3. **Expanded SDL/GPU presentation.** The existing menu/pause source is preserved. The shade/presentation step reads the expanded VDP stride instead of drawing black bars, and the title-logo probe uses the same stride. The Genesis GPU shader upgrade gets the same margin and 480-wide output buffer; it does not apply a second camera offset.
+
+The Windows test package sets `aspect=3` (WIDESCREEN). The default window opens at 960×720 (4:3), which produces zero extra margin; resize wider than 4:3 or use fullscreen on a widescreen display to reveal the extra level area. GPU mode remains **OFF by default** and can be enabled separately for testing.
 
 ## Build order
 
-The Windows workflow installs the co-op actor first, then the P1-only camera offset, then the base Genesis GPU VDP renderer, then its widened-output upgrade. This order is intentional: the camera patch requires the co-op context flag, and the widened GPU installer upgrades the base GPU implementation in place.
+Co-op runtime → expanded widescreen baseline → P1-only camera offset → base Genesis GPU VDP renderer → expanded GPU renderer. The camera patch requires the P2 context flag from the co-op patch. The GPU upgrade requires the base GPU block. The sprite atlas remains disabled due to the known P2-only generation-selection regression.
 
 ## Validation and limits
 
-- Six focused camera-patch tests cover installation, legacy-hook guarding, idempotency, missing co-op context, ambiguity rejection, and P1-only arithmetic semantics.
-- The GPU renderer test payload exercises renderer assertions, GPU glue, and pixel parity against the software VDP reference.
-- The uploaded WindowsPort source passed a GCC C syntax check after the widened GPU renderer was installed and the P2-context guard was represented in the harness. Only the existing `FONT5` initializer warning remained.
-- No live Windows gameplay validation is claimed here. Confirm H32 and H40, multiple margins and window sizes, scrolling through level transitions, P1/P2 movement, enemy/projectile visibility at both edges, and the renderer's software fallback before considering merge.
-- The optional sprite atlas remains disabled due to its known P2-only generation-selection regression. This widescreen work does not attempt to fix or enable it.
+- Six camera tests cover installation, existing-hook guarding, idempotency, missing co-op context, ambiguous bus-function rejection, and P1-only scroll semantics.
+- The baseline regression tests cover expanded framebuffer/plane output, native window/sprite centering, one owner for the margin global, renderer-selection preservation, idempotency, and refusal on unexpected source layout.
+- The GPU renderer test workflow checks renderer assertions, GPU glue, and pixel parity against the software VDP reference. The latest completed run passed both GPU parity and camera tests before the baseline suite was added.
+- The patched current encrypted build-kit baseline plus the supplied menu source passed GCC C syntax validation locally (no errors; existing style/unused-parameter warnings remain).
+- No live Windows gameplay validation is claimed. Before merge, verify H32/H40, several window sizes/margins, level scrolling and transitions, sprites at both edges, P1/P2 movement, and software fallback with GPU OFF and GPU ON.
