@@ -36,7 +36,7 @@ void bus_wr16(uint32_t a, uint16_t v){ a &= 0xFFFFFF;
     def test_upgrades_previous_p1_only_hook(self):
         previous = self.source.replace(
             "  if(a >= 0xC00000",
-            "  if (!md_coop_p2_active && g_ws_margin > 0 && (a == 0xFFBC94u || a == 0xFFBC96u)) v = (uint16_t)((int16_t)v - g_ws_margin);\\n  if(a >= 0xC00000"
+            "  if (!md_coop_p2_active && g_ws_margin > 0 && (a == 0xFFBC94u || a == 0xFFBC96u)) v = (uint16_t)((int16_t)v - g_ws_margin);\n  if(a >= 0xC00000"
         )
         updated, changed = module.transform(previous)
         self.assertTrue(changed)
