@@ -186,7 +186,9 @@ def patch_sdl(path: Path) -> bool:
         title_start, title_end = function_bounds(s, title_signature)
         title = s[title_start:title_end]
         probe_matches = list(probe_pattern.finditer(title))
-        if probe_matches:
+        if probe_new_expr in title:
+            pass
+        elif probe_matches:
             if len(probe_matches) != 1:
                 raise ValueError("Reborn title probe has multiple VDP framebuffer reads")
             probe_old = probe_matches[0].group(0)
