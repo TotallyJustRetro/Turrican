@@ -166,7 +166,7 @@ jobs:
         shell: pwsh
         run: |
           $pub = @'
------BEGIN PUBLIC KEY-----
+          -----BEGIN PUBLIC KEY-----
 MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApa/8WMChFnsOYLghvl/H
 c+cFZR3swzwlo77ysdZcmljT/j1Jxb53hakl9ajRyIa9R8YF+sBCVnQAbaNsFWNQ
 1B8ok88orAQpdml0DfM27TKSE98FzHJQMdjOGKvw0a0dEmBITF3QdbdIdA3OOvNg
@@ -176,8 +176,8 @@ jSPS6dhvfY8lcdsJOGMjpgO2C3Mp2cUlCugn/JKGBLzK6aFor/9Xe1Sr3AbUR0bv
 piPn2nP0Gm4JW81uz9N8BuLQvr4WZh53cTLNxNTkotcCYtgEFNYiDXVm03v/hJXS
 yIR/5i/4oFOKuY1lU1ypGSEjc5zoQpGbIZyHr6NeJUZRv/NkqBRvKQ8FCly8yblO
 seUXneLi1S5beKyqpwM9R94MkhxXpYhuaV2T9ahwpqOdAgMBAAE=
------END PUBLIC KEY-----
-'@
+          -----END PUBLIC KEY-----
+          '@
           $pubPath = Join-Path $env:RUNNER_TEMP 'mt-inspection-public.pem'
           [System.IO.File]::WriteAllText($pubPath, $pub, [System.Text.Encoding]::ASCII)
 
