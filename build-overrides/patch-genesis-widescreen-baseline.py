@@ -102,8 +102,8 @@ def function_containing(text: str, token: str) -> tuple[int, int]:
     if token_at < 0:
         raise ValueError(f"function token not found: {token}")
     signature = re.compile(
-        r"(?m)^[ \\t]*(?:static[ \\t]+)?[A-Za-z_][A-Za-z0-9_ \\t*]*?"
-        r"[A-Za-z_][A-Za-z0-9_]*[ \\t]*\\([^;{}]*\\)[ \\t]*\\{"
+        r"(?m)^[ \t]*(?:static[ \t]+)?[A-Za-z_][A-Za-z0-9_ \t*]*?"
+        r"[A-Za-z_][A-Za-z0-9_]*[ \t]*\([^;{}]*\)[ \t]*\{"
     )
     candidates = [m for m in signature.finditer(text, 0, token_at)]
     for match in reversed(candidates):
