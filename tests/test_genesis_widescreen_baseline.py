@@ -166,5 +166,19 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
                 self.assertIn("vdp.fb[y*stride+g_ws_margin+x]", patched)
                 self.assertNotIn(expression, patched)
 
+    def test_missing_optional_title_probe_does_not_block_widescreen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self.make_project(root)
+            path = root / "runtime/sdl_main.c"
+            source = path.read_text(encoding="utf-8")
+            start = source.index("static int reborn_title_logo_visible(void)")
+            end = source.index("static void make_texture", start)
+            source = source[:start] + source[end:]
+            path.write_text(source, encoding="utf-8")
+            module.patch_sdl(path)
+            patched = path.read_text(encoding="utf-8")
+            self.assertIn("const uint32_t *s=&vdp.fb[y*stride];", patched)
+            self.assertIn("SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);", patched)
 if __name__ == "__main__":
     unittest.main(verbosity=2)
