@@ -6,17 +6,38 @@ on:
     paths:
       - "tests/gpu-widescreen-source-payload/**"
       - ".github/workflows/gpu-widescreen-tests.yml"
+      - "build-overrides/patch-gpu-widescreen-camera.py"
+      - "tests/test_gpu_widescreen_camera.py"
   pull_request:
     branches: [feature/gpu-renderer-verify]
     paths:
       - "tests/gpu-widescreen-source-payload/**"
       - ".github/workflows/gpu-widescreen-tests.yml"
+      - "build-overrides/patch-gpu-widescreen-camera.py"
+      - "tests/test_gpu_widescreen_camera.py"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  camera-patch-tests:
+    name: Co-op-safe camera hook unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out test branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate camera patch and run focused tests
+        run: |
+          python -m py_compile build-overrides/patch-gpu-widescreen-camera.py
+          python -m unittest discover -s tests -p test_gpu_widescreen_camera.py -v
+
   renderer-tests:
     name: Renderer, glue, and original-VDP parity
     runs-on: ubuntu-latest
