@@ -181,7 +181,7 @@ def patch_sdl(path: Path) -> bool:
     s, did = replace_function(s, "static void shade(int w,int h)", SHADE); changed |= did
     probe_new_expr = "vdp.fb[y*stride+g_ws_margin+x]"
     title_signature = "static int reborn_title_logo_visible(void)"
-    probe_pattern = re.compile(r"vdp\\s*\\.\\s*fb\\s*\\[[^\\]]+\\]")
+    probe_pattern = re.compile(r"vdp\s*\.\s*fb\s*\[[^\]]+\]")
     if title_signature in s:
         title_start, title_end = function_bounds(s, title_signature)
         title = s[title_start:title_end]
@@ -193,10 +193,10 @@ def patch_sdl(path: Path) -> bool:
             brace = title.find("{")
             if brace < 0:
                 raise ValueError("Reborn title probe function has no opening brace")
-            indent = re.search(r"(?m)^([ \\t]*)\\S", title[brace + 1:])
+            indent = re.search(r"(?m)^([ \t]*)\S", title[brace + 1:])
             body_indent = indent.group(1) if indent else "    "
             if "int stride=vdp.width+g_ws_margin*2;" not in title:
-                title = title[:brace + 1] + "\\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
+                title = title[:brace + 1] + "\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
             title = title.replace(probe_old, probe_new_expr, 1)
             s = s[:title_start] + title + s[title_end:]
             changed = True
@@ -206,7 +206,7 @@ def patch_sdl(path: Path) -> bool:
         # A renamed title helper is supported by locating the legacy native-pitch
         # expression and then patching the C function that contains it.
         legacy_pattern = re.compile(
-            r"vdp\\s*\\.\\s*fb\\s*\\[\\s*\\(*\\s*y\\s*\\*\\s*[^+\\])]+\\s*\\+\\s*x\\s*\\)*\\s*\\]"
+            r"vdp\s*\.\s*fb\s*\[\s*\(*\s*y\s*\*\s*[^+\])]+\s*\+\s*x\s*\)*\s*\]"
         )
         match = legacy_pattern.search(s)
         if match:
@@ -215,10 +215,10 @@ def patch_sdl(path: Path) -> bool:
             brace = title.find("{")
             if brace < 0:
                 raise ValueError("renamed title probe function has no opening brace")
-            indent = re.search(r"(?m)^([ \\t]*)\\S", title[brace + 1:])
+            indent = re.search(r"(?m)^([ \t]*)\S", title[brace + 1:])
             body_indent = indent.group(1) if indent else "    "
             if "int stride=vdp.width+g_ws_margin*2;" not in title:
-                title = title[:brace + 1] + "\\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
+                title = title[:brace + 1] + "\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
             title = title.replace(match.group(0), probe_new_expr, 1)
             s = s[:title_start] + title + s[title_end:]
             changed = True
@@ -265,7 +265,8 @@ def verify(root: Path) -> list[str]:
     if title_signature in sdl:
         try:
             title_start, title_end = function_bounds(sdl, title_signature)
-            if "vdp.fb[y*stride+g_ws_margin+x]" not in sdl[title_start:title_end]:
+            title_body = sdl[title_start:title_end]
+            if re.search(r"vdp\s*\.\s*fb\s*\[[^\]]+\]", title_body) and "vdp.fb[y*stride+g_ws_margin+x]" not in title_body:
                 problems.append("Reborn title probe does not account for expanded framebuffer pitch")
         except ValueError as exc:
             problems.append("Reborn title probe could not be verified: " + str(exc))
