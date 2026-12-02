@@ -14,7 +14,7 @@ The destination is the optional **Genesis GPU VDP renderer** installed by `build
 1. **Camera scroll adjustment in the emulated game bus.** The original fix adjusts primary/global scroll writes to `$FFBC94` and `$FFBC96` by the active widescreen margin. The co-op integration installs this after the local co-op runtime and guards it with `!md_coop_p2_active`. P2 actor execution shares the same `bus_wr16()` entry point, so P2 writes must not change the global P1 camera.
 2. **Expanded Genesis GPU VDP output.** The widened shader keeps native H32/H40 VDP width (256/320 pixels), renders Plane A/B across the widened output, and centers the window plane and sprites on the native playfield. The margin is passed from the existing widescreen geometry to the GPU snapshot. The scroll offset is applied in the bus write once; the shader must not subtract the margin a second time.
 
-The test build sets `aspect=3` (WIDESCREEN) so the expanded-camera geometry is active. GPU mode remains OFF by default and can be tested separately.
+The test build sets `aspect=3` (WIDESCREEN). The original runtime window opens at 960×720, so at that 4:3 size the calculated margin is zero; resize the game window wider than 4:3 or use fullscreen on a widescreen display to reveal the extra columns. The margin is calculated from the window geometry. GPU mode remains OFF by default and can be tested separately.
 
 ## Build order
 
