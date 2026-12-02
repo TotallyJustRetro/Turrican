@@ -116,6 +116,21 @@ jobs:
           if (-not (Test-Path $patchScript)) { throw 'Launcher patch script is missing.' }
           & $patchScript -ProjectRoot $project
 
+          # Capture only the runtime files needed to reconcile the encrypted build-kit
+          # baseline with the user-supplied December 2 widescreen reference. This
+          # snapshot is encrypted before upload and is retained for one day only.
+          $inspectRoot = Join-Path $env:RUNNER_TEMP 'mt-source-inspection'
+          foreach ($rel in @('runtime/harness.c','runtime/vdp.c','runtime/vdp.h','runtime/sdl_main.c','config.ini')) {
+            $src = Join-Path $project $rel
+            if (-not (Test-Path -LiteralPath $src)) { throw "Inspection source missing: $rel" }
+            $dst = Join-Path $inspectRoot $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+            Copy-Item -LiteralPath $src -Destination $dst
+          }
+          $inspectZip = Join-Path $env:RUNNER_TEMP 'mt-source-inspection.zip'
+          Compress-Archive -Path (Join-Path $inspectRoot '*') -DestinationPath $inspectZip -CompressionLevel Optimal
+          "MT_SOURCE_INSPECTION_ZIP=$inspectZip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
           # Install the updated in-game pause/options menu from the supplied WindowsPort source.
           $menuPayload = Join-Path $PWD 'build-overrides/ingame-menu-sdl_main.c.gz.b64'
           if (-not (Test-Path -LiteralPath $menuPayload)) { throw 'Updated in-game menu source payload is missing.' }
@@ -146,6 +161,50 @@ jobs:
 
           "MEGATURRICAN_PROJECT=$project" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+
+      - name: Encrypt private runtime inspection snapshot
+        shell: pwsh
+        run: |
+          $pub = @'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApa/8WMChFnsOYLghvl/H
+c+cFZR3swzwlo77ysdZcmljT/j1Jxb53hakl9ajRyIa9R8YF+sBCVnQAbaNsFWNQ
+1B8ok88orAQpdml0DfM27TKSE98FzHJQMdjOGKvw0a0dEmBITF3QdbdIdA3OOvNg
+slYCouumIJt3cyV7k0Hl3qKsAO1j8/aRtv7OIlH1K37gEq110CqxUB5RUnkE0ZHI
+762m9bvmlFeLcJVuu0Vzb0+wm5IZlfHJiTAarRxD4wSVFU/QJ3uGbVWupeWoLpYF
+jSPS6dhvfY8lcdsJOGMjpgO2C3Mp2cUlCugn/JKGBLzK6aFor/9Xe1Sr3AbUR0bv
+piPn2nP0Gm4JW81uz9N8BuLQvr4WZh53cTLNxNTkotcCYtgEFNYiDXVm03v/hJXS
+yIR/5i/4oFOKuY1lU1ypGSEjc5zoQpGbIZyHr6NeJUZRv/NkqBRvKQ8FCly8yblO
+seUXneLi1S5beKyqpwM9R94MkhxXpYhuaV2T9ahwpqOdAgMBAAE=
+-----END PUBLIC KEY-----
+'@
+          $pubPath = Join-Path $env:RUNNER_TEMP 'mt-inspection-public.pem'
+          [System.IO.File]::WriteAllText($pubPath, $pub, [System.Text.Encoding]::ASCII)
+
+      - name: Encrypt runtime snapshot and protect its key
+        shell: msys2 {0}
+        env:
+          MT_SOURCE_INSPECTION_ZIP: ${{ runner.temp }}/mt-source-inspection.zip
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          openssl rand -out "$temp/mt-inspection-aes.key" 32
+          openssl enc -aes-256-cbc -salt -pbkdf2 -in "$temp/mt-source-inspection.zip" \\
+            -out "$temp/mt-source-inspection.zip.enc" -pass file:"$temp/mt-inspection-aes.key"
+          openssl pkeyutl -encrypt -pubin -inkey "$temp/mt-inspection-public.pem" \\
+            -in "$temp/mt-inspection-aes.key" -out "$temp/mt-inspection-aes.key.enc" \\
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+          rm -f "$temp/mt-inspection-aes.key" "$temp/mt-source-inspection.zip"
+
+      - name: Upload encrypted runtime inspection snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-runtime-baseline-inspection
+          path: |
+            ${{ runner.temp }}/mt-source-inspection.zip.enc
+            ${{ runner.temp }}/mt-inspection-aes.key.enc
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Set up Python for build patches
         uses: actions/setup-python@v5
