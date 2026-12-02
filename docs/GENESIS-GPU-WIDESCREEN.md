@@ -26,7 +26,7 @@ Co-op runtime → expanded widescreen baseline → P1-only camera offset → bas
 ## Validation and limits
 
 - Seven camera tests cover installation, legacy-hook migration, idempotency, missing co-op context, ambiguous bus-function rejection, P1 margin adjustment, and discarding P2 writes to the shared camera words.
-- Seven baseline regression tests cover expanded framebuffer/plane output, native window/sprite centering, one owner for the margin global, renderer-selection preservation, idempotency, refusal on unexpected source layout, and title-probe matching with a renamed function/varied C whitespace. The combined 14-test CI job passes.
+- Eight baseline regression tests cover expanded framebuffer/plane output, native window/sprite centering, one owner for the margin global, renderer-selection preservation, idempotency, refusal on unexpected source layout, title-probe matching with renamed functions/pitch variants/spacing, and graceful handling of menus without an optional title probe. Together with seven camera/co-op tests, the combined 15-test CI job passes.
 - The SDL title-logo probe is patched inside the actual `reborn_title_logo_visible()` function, using the expanded row pitch and margin.
 - The latest completed renderer run passed 1,496/1,496 GPU assertions, both GPU glue suites, and 120 actual-software-VDP pixel-parity cases with zero mismatches.
 - The patched current encrypted build-kit baseline plus the supplied menu source passed GCC C syntax validation locally (no errors; existing style/unused-parameter warnings remain).
