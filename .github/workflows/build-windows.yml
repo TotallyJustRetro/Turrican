@@ -278,7 +278,7 @@ jobs:
           python -m unittest discover -s tests -p test_genesis_widescreen_streaming.py -v
           if ($LASTEXITCODE -ne 0) { throw 'VDP map-streaming regression tests failed.' }
 
-      - name: Install P1-only Genesis widescreen camera offset
+      - name: Protect P1-owned camera from P2 shared-RAM writes
         shell: pwsh
         run: |
           $patch = Join-Path $PWD 'build-overrides/patch-gpu-widescreen-camera.py'
