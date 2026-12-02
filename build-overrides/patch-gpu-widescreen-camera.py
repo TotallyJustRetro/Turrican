@@ -36,7 +36,7 @@ OLD_BLOCKS = [
         r"if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*"
         r"v\s*=\s*\(uint16_t\)\s*\(\s*\(int16_t\)\s*v\s*-\s*g_ws_margin\s*\)\s*;\s*\}"
     )
-)
+]
 HOOK = """
   /* P1 owns the global camera. P2 must not mutate its shared scroll words. */
   if (a == 0xFFBC94u || a == 0xFFBC96u) {
