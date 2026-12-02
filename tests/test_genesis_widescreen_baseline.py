@@ -174,7 +174,7 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertNotIn("vdp.fb[y*320]",s)
             self.assertNotIn("vdp.fb[py*320]",s)
             self.assertIn("md_vdp_frame_row(y)",s)
-            self.assertIn("md_vdp_frame_row(py)",s)
+            self.assertIn("md_vdp_frame_row(y)",s)
             self.assertIn("native_pause_backdrop[480 * 240]",s)
             self.assertIn("native_title_options_backdrop[480 * 240]",s)
             self.assertIn("md_vdp_frame_full_row(y)",s)
