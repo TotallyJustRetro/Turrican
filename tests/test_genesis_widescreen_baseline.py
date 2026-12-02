@@ -150,20 +150,21 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wlogw insertion anchor"):
                 module.patch_harness(path)
 
-    def test_title_probe_tolerates_c_spacing_and_renamed_function(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            self.make_project(root)
-            path = root / "runtime/sdl_main.c"
-            source = path.read_text(encoding="utf-8")
-            source = source.replace("reborn_title_logo_visible", "reborn_intro_scan")
-            source = source.replace("vdp.fb[y*320+x]", "vdp.fb[y * 320 + x]")
-            path.write_text(source, encoding="utf-8")
-            module.patch_sdl(path)
-            patched = path.read_text(encoding="utf-8")
-            self.assertIn("int stride=vdp.width+g_ws_margin*2;", patched)
-            self.assertIn("vdp.fb[y*stride+g_ws_margin+x]", patched)
-            self.assertNotIn("vdp.fb[y * 320 + x]", patched)
+    def test_title_probe_tolerates_pitch_macros_spacing_and_renamed_function(self):
+        for expression in ("vdp.fb[y * 320 + x]", "vdp.fb[y * VDP_FB_WIDTH + x]", "vdp.fb[y * 320u + x]"):
+            with self.subTest(expression=expression), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                self.make_project(root)
+                path = root / "runtime/sdl_main.c"
+                source = path.read_text(encoding="utf-8")
+                source = source.replace("reborn_title_logo_visible", "reborn_intro_scan")
+                source = source.replace("vdp.fb[y*320+x]", expression)
+                path.write_text(source, encoding="utf-8")
+                module.patch_sdl(path)
+                patched = path.read_text(encoding="utf-8")
+                self.assertIn("int stride=vdp.width+g_ws_margin*2;", patched)
+                self.assertIn("vdp.fb[y*stride+g_ws_margin+x]", patched)
+                self.assertNotIn(expression, patched)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
