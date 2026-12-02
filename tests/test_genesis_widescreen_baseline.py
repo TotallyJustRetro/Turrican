@@ -171,6 +171,9 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("scroll_col > max_scroll_col",vdp)
             self.assertIn("(screen_x - hs)",vdp)
             self.assertNotIn("(x - hs)",vdp)
+            sdl=(root/"runtime/sdl_main.c").read_text()
+            self.assertIn("int max_margin = (480 - base_width) / 2;",sdl)
+            self.assertIn("ws_target_margin = (game_w - base_width) / 2;",sdl)
 
     def test_header_exposes_center_and_full_row_helpers(self):
         with tempfile.TemporaryDirectory() as tmp:
