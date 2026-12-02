@@ -96,6 +96,32 @@ def replace_function(text: str, signature: str, replacement: str) -> tuple[str, 
     if text[start:end] == replacement: return text, False
     return text[:start] + replacement + text[end:], True
 
+def function_containing(text: str, token: str) -> tuple[int, int]:
+    """Find the C function definition containing token, without relying on its name."""
+    token_at = text.find(token)
+    if token_at < 0:
+        raise ValueError(f"function token not found: {token}")
+    signature = re.compile(
+        r"(?m)^[ \\t]*(?:static[ \\t]+)?[A-Za-z_][A-Za-z0-9_ \\t*]*?"
+        r"[A-Za-z_][A-Za-z0-9_]*[ \\t]*\\([^;{}]*\\)[ \\t]*\\{"
+    )
+    candidates = [m for m in signature.finditer(text, 0, token_at)]
+    for match in reversed(candidates):
+        start = match.start()
+        brace = match.end() - 1
+        depth = 0
+        for i in range(brace, len(text)):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    if token_at < end:
+                        return start, end
+                    break
+    raise ValueError(f"could not locate C function containing {token}")
+
 def patch_harness(path: Path) -> bool:
     s = path.read_text(encoding="utf-8")
     if s.count(MARGIN_DECL) > 1: raise ValueError("duplicate g_ws_margin definitions in harness.c")
@@ -153,24 +179,24 @@ def patch_sdl(path: Path) -> bool:
     elif ext not in s: raise ValueError("SDL widescreen margin definition not found")
     elif s.count(ext) != 1: raise ValueError("duplicate SDL g_ws_margin declarations")
     s, did = replace_function(s, "static void shade(int w,int h)", SHADE); changed |= did
-    title_start, title_end = function_bounds(s, "static int reborn_title_logo_visible(void)")
-    title = s[title_start:title_end]
     probe_old = "uint32_t p=vdp.fb[y*320+x];"
     probe_new = "uint32_t p=vdp.fb[y*stride+g_ws_margin+x];"
-    if probe_old in title:
+    if probe_old in s:
+        title_start, title_end = function_containing(s, probe_old)
+        title = s[title_start:title_end]
         if title.count(probe_old) != 1:
-            raise ValueError("Reborn title probe has multiple fixed-pitch framebuffer reads")
-        indent_match = re.search(r"(?m)^(\s*)int x0=vdp\.width/24, x1=vdp\.width-vdp\.width/24;\s*$", title)
-        if not indent_match:
-            raise ValueError("Reborn title probe x-range anchor not found")
-        indent = indent_match.group(1)
-        xline = indent_match.group(0).strip()
-        title = title.replace(indent_match.group(0), indent + xline + "\n" + indent + "int stride=vdp.width+g_ws_margin*2;", 1)
+            raise ValueError("title-logo probe has multiple fixed-pitch framebuffer reads")
+        brace = title.find("{")
+        if brace < 0:
+            raise ValueError("title-logo probe function has no opening brace")
+        indent = re.search(r"(?m)^([ \t]*)\S", title[brace + 1:])
+        body_indent = indent.group(1) if indent else "    "
+        title = title[:brace + 1] + "\n" + body_indent + "int stride=vdp.width+g_ws_margin*2;" + title[brace + 1:]
         title = title.replace(probe_old, probe_new, 1)
         s = s[:title_start] + title + s[title_end:]
         changed = True
-    elif probe_new not in title:
-        raise ValueError("Reborn title detection does not use expected framebuffer pitch")
+    elif probe_new not in s:
+        raise ValueError("title-logo detection does not use expected expanded framebuffer pitch")
 
     if "int tw = base_width + g_ws_margin * 2;" not in s: raise ValueError("SDL texture allocation must use active VDP width plus margins")
     if "int tw=w+g_ws_margin*2;" not in s or "SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);" not in s:
