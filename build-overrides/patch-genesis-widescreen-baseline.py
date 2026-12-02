@@ -152,10 +152,25 @@ def patch_sdl(path: Path) -> bool:
     elif ext not in s: raise ValueError("SDL widescreen margin definition not found")
     elif s.count(ext) != 1: raise ValueError("duplicate SDL g_ws_margin declarations")
     s, did = replace_function(s, "static void shade(int w,int h)", SHADE); changed |= did
-    old = "int x0=vdp.width/24, x1=vdp.width-vdp.width/24;\n    for(int y=y0;y<y1;y+=1) for(int x=x0;x<x1;x+=1) {\n        uint32_t p=vdp.fb[y*320+x];"
-    new = "int x0=vdp.width/24, x1=vdp.width-vdp.width/24;\n    int stride=vdp.width+g_ws_margin*2;\n    for(int y=y0;y<y1;y+=1) for(int x=x0;x<x1;x+=1) {\n        uint32_t p=vdp.fb[y*stride+g_ws_margin+x];"
-    if old in s: s = s.replace(old, new, 1); changed = True
-    elif new not in s: raise ValueError("Reborn title detection does not use expected framebuffer pitch")
+    title_start, title_end = function_bounds(s, "static int reborn_title_logo_visible(void)")
+    title = s[title_start:title_end]
+    probe_old = "uint32_t p=vdp.fb[y*320+x];"
+    probe_new = "uint32_t p=vdp.fb[y*stride+g_ws_margin+x];"
+    if probe_old in title:
+        if title.count(probe_old) != 1:
+            raise ValueError("Reborn title probe has multiple fixed-pitch framebuffer reads")
+        indent_match = re.search(r"(?m)^(\s*)int x0=vdp\.width/24, x1=vdp\.width-vdp\.width/24;\s*$", title)
+        if not indent_match:
+            raise ValueError("Reborn title probe x-range anchor not found")
+        indent = indent_match.group(1)
+        xline = indent_match.group(0).strip()
+        title = title.replace(indent_match.group(0), xline + "\n" + indent + "int stride=vdp.width+g_ws_margin*2;", 1)
+        title = title.replace(probe_old, probe_new, 1)
+        s = s[:title_start] + title + s[title_end:]
+        changed = True
+    elif probe_new not in title:
+        raise ValueError("Reborn title detection does not use expected framebuffer pitch")
+
     if "int tw = base_width + g_ws_margin * 2;" not in s: raise ValueError("SDL texture allocation must use active VDP width plus margins")
     if "int tw=w+g_ws_margin*2;" not in s or "SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);" not in s:
         raise ValueError("SDL present path must upload expanded texture width and pitch")
