@@ -386,8 +386,9 @@ def patch_sdl(path: Path) -> bool:
     elif s.count(ext) != 1:
         raise ValueError("duplicate SDL g_ws_margin declarations")
 
-    # The original intro/title composition is a fixed 4:3 presentation. Only
-    # latch widescreen on after a real three-part gameplay HUD has appeared.
+    # HUD detection is supplied by the custom title/menu patch. Widescreen is
+    # latched only after gameplay begins, so intro logos and the title screen
+    # remain native 4:3 compositions.
     prototypes = (
         "static int native_title_menu_scene_visible(void);\n"
         "static int native_title_gameplay_hud_visible(void);\n"
@@ -449,7 +450,9 @@ void md_ws_begin_frame(void) {
     if "int tw = base_width + g_ws_margin * 2;" not in s:
         raise ValueError("SDL texture allocation no longer uses the active VDP width")
 
-    # Center all native HUD/title/menu reads and writes inside the expanded row.
+    # Convert title/HUD/game-options/pause drawing to the centered native
+    # viewport. Their X coordinates remain native; only the framebuffer pitch
+    # and starting column change.
     row_re = re.compile(r"&\s*vdp\.fb\s*\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*\*\s*320\s*\]")
     s, n = row_re.subn(lambda m: f"md_vdp_frame_row({m.group(1)})", s)
     changed |= bool(n)
@@ -475,8 +478,16 @@ void md_ws_begin_frame(void) {
     if "static void native_menu_draw_frame(const uint32_t *backdrop)" in s:
         st, en = function_bounds(s, "static void native_menu_draw_frame(const uint32_t *backdrop)")
         fn = s[st:en]
-        fn2 = fn.replace("uint32_t *row=md_vdp_frame_row(y);", "uint32_t *row=md_vdp_frame_full_row(y);", 1)
-        fn2 = fn2.replace("for(int x=0;x<w;x++)", "for(int x=0;x<md_vdp_frame_stride();x++)", 1)
+        fn2 = fn.replace(
+            "uint32_t *row=md_vdp_frame_row(y);",
+            "uint32_t *row=md_vdp_frame_full_row(y);",
+            1
+        )
+        fn2 = fn2.replace(
+            "for(int x=0;x<w;x++)",
+            "for(int x=0;x<md_vdp_frame_stride();x++)",
+            1
+        )
         if fn2 != fn:
             s = s[:st] + fn2 + s[en:]
             changed = True
@@ -485,11 +496,13 @@ void md_ws_begin_frame(void) {
     changed |= did
 
     if "const uint32_t *s=&vdp.fb[y*stride];" not in s:
-        raise ValueError("SDL shader does not read expanded VDP framebuffer stride")
+        raise ValueError("SDL shade does not read expanded VDP framebuffer stride")
     if "int tw=w+g_ws_margin*2;" not in s or "SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);" not in s:
         raise ValueError("SDL present path does not upload expanded texture width and pitch")
     if "int g_ws_margin = 0;" in s:
         raise ValueError("SDL still defines a duplicate g_ws_margin global")
+    if "static int native_title_gameplay_hud_visible(void);" not in s:
+        raise ValueError("widescreen title/gameplay gate declaration is missing")
     path.write_text(s, encoding="utf-8", newline="\n")
     return changed
 
