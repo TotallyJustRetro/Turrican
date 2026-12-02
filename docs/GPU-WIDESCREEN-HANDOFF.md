@@ -66,3 +66,9 @@ The copied Windows SDL2 runtime distribution is intentionally not added to the r
 8. Do not merge until a Windows build and live-game test are recorded.
 
 See `CLAUDE-GPU-WIDESCREEN-HANDOFF.md` for the step-by-step integration instructions.
+
+## Repository test-branch integration
+
+The real installer is stored in `build-overrides/gpu-widescreen-payload/part-00.b64` through `part-03.b64`. The Windows workflow reconstructs it at build time, validates the reconstructed source SHA-256 (`14eaf666d4fbf6c97ac84ecb845afdaa892b4f5b5a5b76199de4c01ec4e73119`), installs it immediately after the Stage 2 GPU renderer, and runs the installer's `--verify` check against the decrypted project.
+
+The workflow runs only from the experimental `feature/gpu-widescreen-handoff` branch (or when manually dispatched there); the stable co-op branch and `main` are not changed. The resulting Windows build is for testing only. GPU mode remains OFF by default, so the existing software renderer remains the runtime default.
