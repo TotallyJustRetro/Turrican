@@ -484,6 +484,16 @@ def patch_sdl(path: Path) -> bool:
     if "int tw = base_width + g_ws_margin * 2;" not in s:
         raise ValueError("SDL texture allocation no longer uses the active VDP width")
 
+    # The custom menu renderer compares texture_width before presenting. Keep
+    # that marker synchronized whenever md_ws_begin_frame recreates the texture.
+    if "texture_width" in s:
+        make_start, make_end = function_bounds(s, "static void make_texture(void)")
+        make_fn = s[make_start:make_end]
+        if not re.search(r"texture_width\\s*=\\s*tw\\s*;", make_fn):
+            make_fn = make_fn[:-1] + "\\n    texture_width = tw;\\n}"
+            s = s[:make_start] + make_fn + s[make_end:]
+            changed = True
+
     # Convert title/HUD/game-options/pause drawing to the centered native
     # viewport. Their X coordinates remain native; only the framebuffer pitch
     # and starting column change.
