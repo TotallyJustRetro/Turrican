@@ -8,6 +8,8 @@ on:
       - ".github/workflows/gpu-widescreen-tests.yml"
       - "build-overrides/patch-gpu-widescreen-camera.py"
       - "tests/test_gpu_widescreen_camera.py"
+      - "build-overrides/patch-genesis-widescreen-baseline.py"
+      - "tests/test_genesis_widescreen_baseline.py"
   pull_request:
     branches: [feature/gpu-renderer-verify]
     paths:
@@ -15,6 +17,8 @@ on:
       - ".github/workflows/gpu-widescreen-tests.yml"
       - "build-overrides/patch-gpu-widescreen-camera.py"
       - "tests/test_gpu_widescreen_camera.py"
+      - "build-overrides/patch-genesis-widescreen-baseline.py"
+      - "tests/test_genesis_widescreen_baseline.py"
   workflow_dispatch:
 
 permissions:
