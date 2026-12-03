@@ -37,9 +37,11 @@ def _inject_shared_trace_state(path):
 
 _original_patch_harness = patch_harness
 def patch_harness(path):
-    changed = _original_patch_harness(path)
-    injected = _inject_shared_trace_state(path)
-    return changed or injected
+    before = path.read_text(encoding="utf-8")
+    _original_patch_harness(path)
+    _inject_shared_trace_state(path)
+    after = path.read_text(encoding="utf-8")
+    return after != before
 
 if _WRAPPER_NAME == "__main__":
     raise SystemExit(main(sys.argv))
