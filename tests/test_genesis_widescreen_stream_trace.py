@@ -82,8 +82,9 @@ class WidescreenStreamTraceTests(unittest.TestCase):
             self.make_project(root)
             legacy=module.TRACE_HELPER.replace("SDL_GetBasePath()", 'getenv("TEMP")')
             with (root/"runtime"/"harness.c").open("a",encoding="utf-8") as f:
-                f.write("\\n"+legacy)
+                f.write("\n"+legacy)
             self.assertTrue(module.patch_harness(root/"runtime"/"harness.c"))
+            self.assertTrue(module.patch_recomp(root/"recomp_gen.c"))
             h=(root/"runtime"/"harness.c").read_text()
             self.assertIn("SDL_GetBasePath()",h)
             self.assertNotIn('getenv("TEMP")',h)
