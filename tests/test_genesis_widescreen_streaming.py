@@ -107,7 +107,7 @@ class StreamPatchTests(unittest.TestCase):
         )
         source=source.replace(
             '#include "m68k_rt.h"',
-            '#include "m68k_rt.h"\\nextern int md_coop_p2_active;'
+            '#include "m68k_rt.h"\nextern int md_coop_p2_active;'
         )
         updated,changed=module.transform(source)
         self.assertTrue(changed)
@@ -127,7 +127,7 @@ class StreamPatchTests(unittest.TestCase):
         )
         source=source.replace(
             '#include "m68k_rt.h"',
-            '#include "m68k_rt.h"\\nextern int md_coop_p2_active;'
+            '#include "m68k_rt.h"\nextern int md_coop_p2_active;'
         )
         updated,changed=module.transform(source)
         self.assertTrue(changed)
