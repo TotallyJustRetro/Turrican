@@ -277,6 +277,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'f_507E 64-tile background-row verification failed.' }
           python -m unittest discover -s tests -p test_genesis_widescreen_streaming.py -v
           if ($LASTEXITCODE -ne 0) { throw 'f_507E background-row regression tests failed.' }
+          Write-Host 'Widescreen f_507E rows: 32 longwords / 128 bytes; native 4:3 rows: 22 longwords / 88 bytes.'
 
       - name: Protect P1-owned camera from P2 shared-RAM writes
         shell: pwsh
