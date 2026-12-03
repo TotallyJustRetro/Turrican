@@ -439,24 +439,29 @@ def patch_frame_boundary_commit(source: str) -> tuple[str, bool]:
     if fn.count(present_marker) < 1:
         raise ValueError("md_frame_hook presentation point not found")
 
-    # md_live_mask/readpad is installed by patch-custom-game-menus.py. Its
-    # trailing reset is a stable point after SDL title input has been consumed.
+    # The native SDL hook has an earlier ws_update() inside its window-resize
+    # event branch. That is not the frame-boundary update: it runs before the
+    # remaining input is processed. Reuse only the call after the input reset,
+    # which is the render-path update immediately before the current frame is
+    # presented. If absent, install one at that boundary.
+    input_anchor = "native_menu_resume_guard=0;"
+    if fn.count(input_anchor) != 1:
+        raise ValueError("md_frame_hook input-sampling boundary not found uniquely")
+    input_at = fn.index(input_anchor) + len(input_anchor)
+    present_at = fn.rfind(present_marker)
     update_marker = "ws_update();"
-    if fn.count(update_marker) > 1:
-        raise ValueError("md_frame_hook contains duplicate widescreen target updates")
-    if fn.count(update_marker) == 0:
-        input_anchor = "native_menu_resume_guard=0;"
-        if fn.count(input_anchor) != 1:
-            raise ValueError("md_frame_hook input-sampling boundary not found uniquely")
-        at = fn.index(input_anchor) + len(input_anchor)
-        fn = fn[:at] + "\n    ws_update();" + fn[at:]
+    post_input_updates = [
+        match.start()
+        for match in re.finditer(re.escape(update_marker), fn)
+        if match.start() >= input_at and match.start() < present_at
+    ]
+    if len(post_input_updates) > 1:
+        raise ValueError("md_frame_hook contains duplicate post-input widescreen target updates")
+    if not post_input_updates:
+        fn = fn[:input_at] + "\n    ws_update();" + fn[input_at:]
         changed = True
-    else:
-        update_at = fn.index(update_marker)
-        input_at = fn.find("native_menu_resume_guard=0;")
-        if input_at >= 0 and update_at < input_at:
-            raise ValueError("ws_update() runs before the title input and mask are sampled")
 
+    # Recompute positions after a possible insertion.
     present_at = fn.rfind(present_marker)
     if fn.count("md_ws_begin_frame();") > 1:
         raise ValueError("md_frame_hook contains duplicate widescreen frame-boundary commits")
@@ -768,11 +773,15 @@ def verify(root: Path) -> list[str]:
         frame_start, frame_end = function_bounds(sdl, "void md_frame_hook(void)")
         frame_body = sdl[frame_start:frame_end]
         input_at = frame_body.find("native_menu_resume_guard=0;")
-        update_at = frame_body.find("ws_update();")
+        post_input_updates = [
+            match.start() for match in re.finditer(r"ws_update\\(\\);", frame_body)
+            if match.start() > input_at
+        ]
+        update_at = post_input_updates[0] if len(post_input_updates) == 1 else -1
         present_at = frame_body.rfind("SDL_RenderPresent(ren);")
         commit_at = frame_body.find("md_ws_begin_frame();", present_at)
-        if input_at < 0 or update_at < input_at or present_at < update_at or commit_at < present_at:
-            problems.append("frame order must be input sampling, ws_update target, old-frame present, then margin commit")
+        if input_at < 0 or len(post_input_updates) != 1 or update_at >= present_at or commit_at < present_at:
+            problems.append("frame order must include exactly one post-input ws_update, old-frame present, then margin commit")
     except ValueError as exc:
         problems.append("frame-boundary widescreen commit could not be verified: " + str(exc))
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
