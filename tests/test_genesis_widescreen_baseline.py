@@ -262,6 +262,8 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("native_menu_state == 0 && ws_title_menu_seen",s)
             self.assertIn("native_title_gameplay_hud_visible()",s)
             self.assertIn("native_menu_state > 0",s)
+            self.assertLess(s.index("static int native_menu_state;"),
+                            s.index("static void ws_update(void)"))
             self.assertIn("ws_title_start_pending = 1;",s)
             self.assertIn("ws_title_start_committed = 1;",s)
             self.assertIn("ws_title_start_waiting_for_hud = 1;",s)
