@@ -15,9 +15,8 @@ extern void noop(void);
 static void f_DAF6(M68K *c);
 static void f_DD0E(M68K *c);
 static void f_DAF6(M68K *c) {
-  uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s);
-  uint32_t s2=0xFFFFBC96u; uint32_t v2=RD16(s2);
-  (void)v; (void)v2;
+  uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s); if(!md_coop_p2_active) v=(v - (uint32_t)g_ws_margin) & 0xFFFFu;
+  uint32_t s2=0xFFFFBC96u; uint32_t v2=RD16(s2); if(!md_coop_p2_active) v2=(v2 - (uint32_t)g_ws_margin) & 0xFFFFu;
 }
 static void f_DD0E(M68K *c) {
 L_DD0E: { RT_POLL(0xDD0E); uint32_t v=(D(0)&0xFFFFFFFFu); uint32_t r=((v&0x3FFu)&0xFFFFFFFFu); fl_logic(c,r,32); DSET(0,32,r); }
