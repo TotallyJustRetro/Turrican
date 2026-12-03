@@ -7,21 +7,28 @@ _SOURCE = gzip.decompress(base64.b64decode(_PAYLOAD)).decode("utf-8")
 
 _EXTRA_TESTS = r"""
 class WidescreenStreamTraceGlobalStateTests(unittest.TestCase):
-    def test_shared_trace_state_is_declared_at_file_scope(self):
-        required = (
-            "static FILE *md_ws_stream_trace_file;",
-            "static unsigned md_ws_trace_origin_count;",
-            "static unsigned md_ws_trace_blob_count;",
-            "static unsigned md_ws_trace_map_count;",
-            "static unsigned md_ws_trace_dma_count;",
-            "static unsigned md_ws_trace_composite_count;",
-            "static unsigned md_ws_trace_plane_count;",
-            "static uint32_t md_ws_trace_active_site;",
-            "static uint32_t md_ws_trace_active_pc;",
-        )
-        for declaration in required:
-            with self.subTest(declaration=declaration):
-                self.assertIn(declaration, module.TRACE_HELPER)
+    def test_shared_trace_state_is_declared_in_generated_harness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "runtime").mkdir()
+            harness = root / "runtime" / "harness.c"
+            harness.write_text(HARNESS, encoding="utf-8")
+            module.patch_harness(harness)
+            generated = harness.read_text(encoding="utf-8")
+            required = (
+                "static FILE *md_ws_stream_trace_file;",
+                "static unsigned md_ws_trace_origin_count;",
+                "static unsigned md_ws_trace_blob_count;",
+                "static unsigned md_ws_trace_map_count;",
+                "static unsigned md_ws_trace_dma_count;",
+                "static unsigned md_ws_trace_composite_count;",
+                "static unsigned md_ws_trace_plane_count;",
+                "static uint32_t md_ws_trace_active_site;",
+                "static uint32_t md_ws_trace_active_pc;",
+            )
+            for declaration in required:
+                with self.subTest(declaration=declaration):
+                    self.assertIn(declaration, generated)
 """
 _SOURCE += _EXTRA_TESTS
 exec(compile(_SOURCE, __file__, "exec"), globals())
