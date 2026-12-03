@@ -258,7 +258,7 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("ws_title_start_pending = 1;",s)
             self.assertIn("ws_title_start_committed = 1;",s)
             self.assertIn("ws_title_start_waiting_for_hud = 1;",s)
-            self.assertEqual(s.count("if(native_title_menu_selection==0) ws_title_start_pending=1;"),2)
+            self.assertEqual(s.count("if(native_title_menu_selection==0) ws_title_start_pending = 1;"),2)
             self.assertIn("ws_target_margin = 0;",s)
             self.assertIn("void md_ws_begin_frame(void)",s)
             self.assertIn("(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h",s)
