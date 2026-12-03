@@ -498,6 +498,8 @@ def patch_sdl(path: Path) -> bool:
     # latched only after gameplay begins, so intro logos and the title screen
     # remain native 4:3 compositions.
     prototypes = (
+        /* The native menu storage is declared later in this translation unit. */
+        "static int native_menu_state;\n"
         "static int native_title_menu_scene_visible(void);\n"
         "static int native_title_gameplay_hud_visible(void);\n"
         "static int reborn_game_options_visible(void);\n"
@@ -797,6 +799,10 @@ def verify(root: Path) -> list[str]:
     if "int tw=w+g_ws_margin*2;" not in sdl or "SDL_UpdateTexture(tex,NULL,outbuf,(tw)*4);" not in sdl:
         problems.append("SDL presenter does not upload expanded texture width/pitch")
     if "int g_ws_margin = 0;" in sdl: problems.append("SDL still defines a duplicate g_ws_margin")
+    menu_state_decl = sdl.find("static int native_menu_state;")
+    ws_update_decl = sdl.find("static void ws_update(void)")
+    if menu_state_decl < 0 or ws_update_decl < 0 or menu_state_decl > ws_update_decl:
+        problems.append("native menu state must be declared before ws_update()")
     return problems
 
 def main(argv: list[str]) -> int:
