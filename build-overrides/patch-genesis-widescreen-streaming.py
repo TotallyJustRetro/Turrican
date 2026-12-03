@@ -326,11 +326,7 @@ def verify(source: str) -> str | None:
         return "stale md_coop_p2_active declaration remains after obsolete helper removal"
 
     allocator = source[alloc_start:alloc_end]
-    strides = re.findall(
-        r"uint32_t\\s+e\\s*=\\s*A\\(3\\)\\s*\\+\\s*\\(int32_t\\)\\s*(128|48)\\s*;\\s*A\\(3\\)\\s*=\\s*e\\s*;",
-        allocator
-    )
-    if strides != ["128", "48"]:
+    if "uint32_t e=A(3)+(int32_t)128; A(3)=e;" not in allocator or "uint32_t e=A(3)+(int32_t)48; A(3)=e;" not in allocator:
         return "f_4E52 must use 128-byte row spacing and keep f_518E scratch at offsets 176/240"
     for body, name in ((source[level_start:level_end], "f_4EE2"), (source[menu_start:menu_end], "f_A114")):
         if "D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);" not in body:
