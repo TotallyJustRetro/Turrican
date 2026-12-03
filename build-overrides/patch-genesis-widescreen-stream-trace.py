@@ -4,7 +4,7 @@
 This diagnostic does not alter game state, scroll registers, transfer counts,
 or memory layout. It records the live source stride, requested row widths,
 source pointers, and staging-buffer addresses for f_507E, f_50EA and f_518E.
-The game writes MegaTurrican-ws-stream-trace.txt beside its working directory.
+The game writes MegaTurrican-ws-stream-trace.txt beside the running MegaTurrican.exe.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ TRACE_DECL = (
 )
 
 TRACE_HELPER = r'''
+
 /* Diagnostic only: no emulated registers or RAM are modified. */
 void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
                         uint32_t d2, uint32_t d3, uint32_t a0,
@@ -38,13 +39,52 @@ void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
 
     if (!trace_file) {
         char trace_path[1024];
-        const char *temp_dir = getenv("TEMP");
-        if (temp_dir && *temp_dir)
-            snprintf(trace_path, sizeof(trace_path), "%s\\MegaTurrican-ws-stream-trace.txt", temp_dir);
-        else
-            snprintf(trace_path, sizeof(trace_path), "MegaTurrican-ws-stream-trace.txt");
+        char *base_path = SDL_GetBasePath();
+        int path_length;
+
+        /* SDL_GetBasePath returns the directory containing this game EXE. */
+        if (!base_path || !*base_path) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "Cannot locate MegaTurrican.exe directory for stream trace: %s",
+                         SDL_GetError());
+            SDL_ShowSimpleMessageBox(
+                SDL_MESSAGEBOX_WARNING,
+                "Mega Turrican stream diagnostics",
+                "Could not locate the folder containing MegaTurrican.exe.",
+                NULL);
+            if (base_path) SDL_free(base_path);
+            return;
+        }
+
+        path_length = snprintf(trace_path, sizeof(trace_path),
+                               "%sMegaTurrican-ws-stream-trace.txt", base_path);
+        SDL_free(base_path);
+        if (path_length < 0 || (size_t)path_length >= sizeof(trace_path)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                         "Mega Turrican stream trace path is too long.");
+            SDL_ShowSimpleMessageBox(
+                SDL_MESSAGEBOX_WARNING,
+                "Mega Turrican stream diagnostics",
+                "The folder path is too long to create the stream trace file.",
+                NULL);
+            return;
+        }
+
         trace_file = fopen(trace_path, "w");
-        if (!trace_file) return;
+        if (!trace_file) {
+            char error_message[512];
+            snprintf(error_message, sizeof(error_message),
+                     "Could not create MegaTurrican-ws-stream-trace.txt beside MegaTurrican.exe: %s\n\n"
+                     "Make sure the portable game folder is writable.",
+                     strerror(errno));
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", error_message);
+            SDL_ShowSimpleMessageBox(
+                SDL_MESSAGEBOX_WARNING,
+                "Mega Turrican stream diagnostics",
+                error_message,
+                NULL);
+            return;
+        }
         fprintf(trace_file,
             "Genesis widescreen stream trace; read-only; output=%s\n"
             "Records per site: f_507E=96, f_50EA=192, f_518E=192, "
@@ -100,19 +140,54 @@ def function_bounds(source: str, signature: str) -> tuple[int, int]:
 
 def patch_harness(path: Path) -> bool:
     source = path.read_text(encoding="utf-8")
-    if "void md_ws_stream_trace(" in source:
-        if "MegaTurrican-ws-stream-trace.txt" not in source:
-            raise ValueError("unexpected existing md_ws_stream_trace implementation")
-        return False
-    anchor = re.compile(r"\bint\s+g_ws_margin\s*=\s*0\s*;")
-    matches = list(anchor.finditer(source))
-    if len(matches) != 1:
-        raise ValueError(f"harness g_ws_margin definition not found uniquely (found {len(matches)})")
-    match = matches[0]
-    source = source[:match.end()] + "\n" + TRACE_HELPER + source[match.end():]
-    path.write_text(source, encoding="utf-8", newline="\n")
-    return True
+    changed = False
 
+    # SDL_GetBasePath resolves the directory of the running game executable,
+    # so the trace stays with a portable installation instead of TEMP/CWD.
+    for include in ("#include <SDL.h>", "#include <errno.h>", "#include <string.h>"):
+        if include not in source:
+            source = include + "\n" + source
+            changed = True
+
+    marker = re.search(r"\bvoid\s+md_ws_stream_trace\s*\(", source)
+    if marker:
+        # Upgrade an older trace helper in-place instead of silently leaving
+        # the previous TEMP-path implementation installed.
+        function_start = marker.start()
+        comment_start = source.rfind("/* Diagnostic only:", 0, function_start)
+        if comment_start >= 0 and source[comment_start + len("/* Diagnostic only:"):function_start].strip().endswith("*/"):
+            function_start = comment_start
+        brace = source.find("{", marker.end())
+        if brace < 0:
+            raise ValueError("existing md_ws_stream_trace has no function body")
+        depth = 0
+        function_end = None
+        for i in range(brace, len(source)):
+            if source[i] == "{":
+                depth += 1
+            elif source[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    function_end = i + 1
+                    break
+        if function_end is None:
+            raise ValueError("existing md_ws_stream_trace is unterminated")
+        replacement = TRACE_HELPER.strip()
+        if source[function_start:function_end] != replacement:
+            source = source[:function_start] + replacement + source[function_end:]
+            changed = True
+    else:
+        anchor = re.compile(r"\bint\s+g_ws_margin\s*=\s*0\s*;")
+        matches = list(anchor.finditer(source))
+        if len(matches) != 1:
+            raise ValueError(f"harness g_ws_margin definition not found uniquely (found {len(matches)})")
+        match = matches[0]
+        source = source[:match.end()] + "\n" + TRACE_HELPER + source[match.end():]
+        changed = True
+
+    if changed:
+        path.write_text(source, encoding="utf-8", newline="\n")
+    return changed
 def patch_recomp(path: Path) -> bool:
     source = path.read_text(encoding="utf-8")
     changed = False
@@ -155,6 +230,12 @@ def verify(root: Path) -> str | None:
             return "expected one trace helper in runtime/harness.c"
         if "MegaTurrican-ws-stream-trace.txt" not in harness:
             return "trace helper does not write the expected file"
+        if "#include <SDL.h>" not in harness or "SDL_GetBasePath()" not in harness:
+            return "trace helper must resolve the running executable directory with SDL_GetBasePath()"
+        if 'getenv("TEMP")' in harness:
+            return "trace helper must not use TEMP; output belongs beside MegaTurrican.exe"
+        if "SDL_ShowSimpleMessageBox" not in harness:
+            return "trace helper must visibly report file-creation failures"
         if recomp.count("extern void md_ws_stream_trace(") != 1:
             return "expected one trace helper declaration in recomp_gen.c"
         expected = [
