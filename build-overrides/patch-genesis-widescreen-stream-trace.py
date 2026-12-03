@@ -26,26 +26,38 @@ void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
                         uint32_t a1, uint32_t a2, uint32_t a3,
                         uint32_t a6) {
     static FILE *trace_file;
-    static unsigned counts[3];
+    static unsigned counts[3][2];
     unsigned slot, limit;
     if (site == 0x507Eu) { slot = 0; limit = 96; }
     else if (site == 0x50EAu) { slot = 1; limit = 192; }
     else if (site == 0x518Eu) { slot = 2; limit = 192; }
     else return;
-    if (counts[slot] >= limit) return;
+
+    unsigned wide = g_ws_margin > 0 ? 1u : 0u;
+    if (counts[slot][wide] >= limit) return;
+
     if (!trace_file) {
-        trace_file = fopen("MegaTurrican-ws-stream-trace.txt", "w");
+        char trace_path[1024];
+        const char *temp_dir = getenv("TEMP");
+        if (temp_dir && *temp_dir)
+            snprintf(trace_path, sizeof(trace_path), "%s\\MegaTurrican-ws-stream-trace.txt", temp_dir);
+        else
+            snprintf(trace_path, sizeof(trace_path), "MegaTurrican-ws-stream-trace.txt");
+        trace_file = fopen(trace_path, "w");
         if (!trace_file) return;
         fprintf(trace_file,
-            "Genesis widescreen stream trace; read-only; max records per site: "
-            "f_507E=96 f_50EA=192 f_518E=192\n");
+            "Genesis widescreen stream trace; read-only; output=%s\n"
+            "Records per site: f_507E=96, f_50EA=192, f_518E=192, "
+            "separate native and widescreen counters\n", trace_path);
     }
-    counts[slot]++;
+
+    counts[slot][wide]++;
     fprintf(trace_file,
-        "frame=%ld site=%04X n=%u margin=%d "
+        "frame=%ld site=%04X n=%u mode=%s margin=%d "
         "D0=%08X D1=%08X D2=%08X D3=%08X "
         "A0=%08X A1=%08X A2=%08X A3=%08X A6=%08X",
-        frame, (unsigned)site, counts[slot], g_ws_margin,
+        frame, (unsigned)site, counts[slot][wide],
+        wide ? "widescreen" : "native", g_ws_margin,
         d0, d1, d2, d3, a0, a1, a2, a3, a6);
 
     if (a6 && (site == 0x50EAu || site == 0x518Eu)) {
@@ -58,8 +70,7 @@ void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
             b0, b1, b2, b3);
     }
 
-    /* Snapshot the start of the row-index stream. It reveals whether the
-       source row has enough valid entries for the requested width. */
+    /* Snapshot the start of the source row-index stream. */
     if (a0) {
         unsigned sample = (unsigned)(d3 & 0xFFFFu);
         if (sample > 40u) sample = 40u;
