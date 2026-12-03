@@ -259,6 +259,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The native local co-op patch failed Python syntax validation.' }
           python $patch $env:MEGATURRICAN_PROJECT
           if ($LASTEXITCODE -ne 0) { throw 'Installing the guarded native local co-op actor failed.' }
+          python -m unittest discover -s tests -p test_local_coop_collision_trace.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Local co-op stair/floor collision trace tests failed.' }
 
       - name: Install expanded Genesis widescreen baseline
         shell: pwsh

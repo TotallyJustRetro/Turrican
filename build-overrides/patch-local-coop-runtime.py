@@ -562,14 +562,26 @@ static void md_coop_p2_log(const char *event, uint32_t callback, const char *det
     fclose(f);
 }
 
+/* Bounded collision trace budgets. The old frame-only windows ended before
+   later level geometry; these counters preserve coverage without unbounded logs. */
+static unsigned md_coop_p2_ground_trace_records;
+static unsigned md_coop_p2_floor_trace_records;
+static unsigned md_coop_p2_motion_trace_records;
+static unsigned md_coop_primary_floor_trace_records;
+
 /* Frame-by-frame probe around the native player ground/collision calculation.
-   Only writes while the private P2 bus is active, and only for the first
-   420 P2 ticks of each run so the diagnostic file stays bounded. */
+   Keep full decision detail early, then sample internal branches while retaining
+   entry/exit records every frame so later stair contacts remain observable. */
 void md_coop_p2_trace_ground(const char *stage, M68K *cpu) {
     FILE *f;
     unsigned i;
-    if (!md_coop_p2_active || !md_coop_p2_ready ||
-        md_coop_p2_frame_count > 420u) return;
+    if (!md_coop_p2_active || !md_coop_p2_ready) return;
+    if (md_coop_p2_frame_count > 420u &&
+        (!stage || (strcmp(stage, "f3284-enter") != 0 &&
+                    strcmp(stage, "f3284-exit") != 0)) &&
+        (md_coop_p2_frame_count % 16u) != 0u) return;
+    if (md_coop_p2_ground_trace_records >= 14000u) return;
+    ++md_coop_p2_ground_trace_records;
     f = fopen("MegaTurrican-local-coop-runtime.txt", "a");
     if (!f) return;
     fprintf(f,
@@ -625,7 +637,8 @@ void md_coop_p2_trace_floor(const char *stage, M68K *cpu) {
     FILE *f;
     unsigned i;
     if (!md_coop_p2_active || !md_coop_p2_ready ||
-        md_coop_p2_frame_count > 360u) return;
+        md_coop_p2_floor_trace_records >= 24000u) return;
+    ++md_coop_p2_floor_trace_records;
     f = fopen("MegaTurrican-local-coop-runtime.txt", "a");
     if (!f) return;
     fprintf(f,
@@ -671,12 +684,74 @@ void md_coop_p2_trace_floor(const char *stage, M68K *cpu) {
     fclose(f);
 }
 
+/* P1 executes against the real shared RAM image. Capture the same
+   map-collision inputs as P2, including the exact branch flags and lookup
+   scratch, so a stair clip can be assigned to the correct actor path. */
+void md_coop_trace_primary_floor(const char *stage, M68K *cpu) {
+    FILE *f;
+    unsigned i, seq;
+    if (md_coop_p2_active || md_coop_primary_floor_trace_records >= 24000u)
+        return;
+    seq = ++md_coop_primary_floor_trace_records;
+    f = fopen("MegaTurrican-local-coop-runtime.txt", "a");
+    if (!f) return;
+    fprintf(f,
+        "event=p1-floor seq=%u stage=%s xy=%02X%02X,%02X%02X "
+        "in=%02X%02X CC=%u%u%u%u "
+        "BCD9=%02X BCE5=%02X BCE6=%02X%02X%02X%02X "
+        "BCE0=%02X%02X BCE2=%02X%02X BCE4=%02X "
+        "BCDA=%02X%02X%02X%02X BCDC=%02X%02X "
+        "BC54=%02X%02X%02X%02X BC58=%02X%02X "
+        "BC86=%02X BD16=%02X BCD8=%02X BCC8=%02X",
+        seq, stage ? stage : "-",
+        ram[0xBD1E], ram[0xBD1F], ram[0xBD20], ram[0xBD21],
+        ram[0xBC90], ram[0xBC91],
+        cpu ? (unsigned)cpu->n : 0u, cpu ? (unsigned)cpu->z : 0u,
+        cpu ? (unsigned)cpu->v : 0u, cpu ? (unsigned)cpu->c : 0u,
+        ram[0xBCD9], ram[0xBCE5],
+        ram[0xBCE6], ram[0xBCE7], ram[0xBCE8], ram[0xBCE9],
+        ram[0xBCE0], ram[0xBCE1], ram[0xBCE2], ram[0xBCE3],
+        ram[0xBCE4],
+        ram[0xBCDA], ram[0xBCDB], ram[0xBCDC], ram[0xBCDD],
+        ram[0xBCDC], ram[0xBCDD],
+        ram[0xBC54], ram[0xBC55], ram[0xBC56], ram[0xBC57],
+        ram[0xBC58], ram[0xBC59],
+        ram[0xBC86], ram[0xBD16], ram[0xBCD8],
+        (unsigned)(((uint16_t)ram[0xBCC8] << 8) | ram[0xBCC9]));
+    if (cpu) {
+        fprintf(f, " D=%08X,%08X,%08X,%08X,%08X,%08X,%08X,%08X"
+                   " A=%08X,%08X,%08X,%08X,%08X,%08X,%08X",
+                (unsigned)cpu->d[0], (unsigned)cpu->d[1],
+                (unsigned)cpu->d[2], (unsigned)cpu->d[3],
+                (unsigned)cpu->d[4], (unsigned)cpu->d[5],
+                (unsigned)cpu->d[6], (unsigned)cpu->d[7],
+                (unsigned)cpu->a[0], (unsigned)cpu->a[1],
+                (unsigned)cpu->a[2], (unsigned)cpu->a[3],
+                (unsigned)cpu->a[4], (unsigned)cpu->a[5],
+                (unsigned)cpu->a[6]);
+    }
+    fprintf(f, " F226=");
+    for (i = 0; i < 64u; ++i)
+        fprintf(f, "%02X", (unsigned)ram[0xF226u + i]);
+    fprintf(f, " F268=");
+    for (i = 0; i < 16u; ++i)
+        fprintf(f, "%02X", (unsigned)ram[0xF268u + i]);
+    fprintf(f, " F2A8=");
+    for (i = 0; i < 16u; ++i)
+        fprintf(f, "%02X", (unsigned)ram[0xF2A8u + i]);
+    fprintf(f, "\n");
+    fclose(f);
+}
+
 /* Capture the actual BD20 writes and the velocity/state fields feeding them.
    Limit the trace to the reproducible fall window around P2 frames 220-280. */
 void md_coop_p2_trace_motion(const char *stage, M68K *cpu) {
     FILE *f;
-    if (!md_coop_p2_active || !md_coop_p2_ready ||
-        md_coop_p2_frame_count > 420u) return;
+    if (!md_coop_p2_active || !md_coop_p2_ready) return;
+    if (md_coop_p2_frame_count > 420u &&
+        (!stage || strcmp(stage, "f24f2-optional-branch") != 0)) return;
+    if (md_coop_p2_motion_trace_records >= 14000u) return;
+    ++md_coop_p2_motion_trace_records;
     f = fopen("MegaTurrican-local-coop-runtime.txt", "a");
     if (!f) return;
     fprintf(f,
@@ -1468,7 +1543,7 @@ if "void md_coop_p2_service_event(M68K *c);" not in header:
     marker = "#define RT_POLL(pc)"
     if marker not in header:
         raise SystemExit("local co-op patch: RT_POLL macro anchor missing")
-    decls = "extern int md_coop_p2_active;\nvoid md_coop_prepare_p2(M68K *primary);\nvoid md_coop_p2_capture_collision_seed(M68K *primary);\nvoid md_coop_p2_capture_spatial_seed(M68K *primary);\nvoid md_coop_p2_capture_motion_seed(M68K *primary);\nvoid md_coop_p2_capture_collision_descriptors(M68K *primary);\nvoid md_coop_run_local_p2(M68K *primary, uint32_t callback);\nvoid md_coop_p2_service_event(M68K *c);\nvoid md_obj_note_alloc(M68K *c);\nvoid md_obj_enter(M68K *c);\nvoid md_obj_leave(void);\nvoid md_coop_p2_service_irq(M68K *c);\nvoid md_coop_p2_trace_ground(const char *stage, M68K *cpu);\nvoid md_coop_p2_trace_floor(const char *stage, M68K *cpu);\nvoid md_coop_p2_trace_motion(const char *stage, M68K *cpu);\nvoid md_coop_p2_trace_collision_results(void);\nvoid md_coop_p2_trace_hit_target(const char *stage, M68K *cpu);\n"
+    decls = "extern int md_coop_p2_active;\nvoid md_coop_prepare_p2(M68K *primary);\nvoid md_coop_p2_capture_collision_seed(M68K *primary);\nvoid md_coop_p2_capture_spatial_seed(M68K *primary);\nvoid md_coop_p2_capture_motion_seed(M68K *primary);\nvoid md_coop_p2_capture_collision_descriptors(M68K *primary);\nvoid md_coop_run_local_p2(M68K *primary, uint32_t callback);\nvoid md_coop_p2_service_event(M68K *c);\nvoid md_obj_note_alloc(M68K *c);\nvoid md_obj_enter(M68K *c);\nvoid md_obj_leave(void);\nvoid md_coop_p2_service_irq(M68K *c);\nvoid md_coop_p2_trace_ground(const char *stage, M68K *cpu);\nvoid md_coop_p2_trace_floor(const char *stage, M68K *cpu);\nvoid md_coop_p2_trace_motion(const char *stage, M68K *cpu);\nvoid md_coop_p2_trace_collision_results(void);\nvoid md_coop_p2_trace_hit_target(const char *stage, M68K *cpu);\nvoid md_coop_trace_primary_floor(const char *stage, M68K *cpu);\n"
     header = header.replace(marker, decls + marker, 1)
 
 # These sprite hooks are separate from the original RT_POLL declarations, so
@@ -1937,13 +2012,13 @@ if "md_coop_run_local_p2(c,_t);" not in gen:
 replace_once(
     GEN,
     "L_3284: { RT_POLL(0x3284); D(1)=(uint32_t)(int32_t)(int8_t)0; fl_logic(c,D(1),32);",
-    "L_3284: { RT_POLL(0x3284); md_coop_p2_trace_ground(\"f3284-enter\",c); D(1)=(uint32_t)(int32_t)(int8_t)0; fl_logic(c,D(1),32);",
+    "L_3284: { RT_POLL(0x3284); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f3284-enter\",c); md_coop_p2_trace_ground(\"f3284-enter\",c); D(1)=(uint32_t)(int32_t)(int8_t)0; fl_logic(c,D(1),32);",
     "P2 ground-check entry trace",
 )
 replace_once(
     GEN,
     "L_3366: { RT_POLL(0x3366); { c->ret=RD32(A(7)); A(7)+=4; return; } }",
-    "L_3366: { RT_POLL(0x3366); md_coop_p2_trace_ground(\"f3284-exit\",c); { c->ret=RD32(A(7)); A(7)+=4; return; } }",
+    "L_3366: { RT_POLL(0x3366); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f3284-exit\",c); md_coop_p2_trace_ground(\"f3284-exit\",c); { c->ret=RD32(A(7)); A(7)+=4; return; } }",
     "P2 ground-check exit trace",
 )
 
@@ -2068,39 +2143,39 @@ replace_once(
 replace_once(
     GEN,
     "L_3650: { RT_POLL(0x3650); uint32_t s=0xFFFFBCE6u; uint32_t v=RD32(s); A(7)-=4; uint32_t d=A(7); WR32(d,v); fl_logic(c,v,32);",
-    "L_3650: { RT_POLL(0x3650); md_coop_p2_trace_floor(\"f3650-enter\",c); uint32_t s=0xFFFFBCE6u; uint32_t v=RD32(s); A(7)-=4; uint32_t d=A(7); WR32(d,v); fl_logic(c,v,32);",
+    "L_3650: { RT_POLL(0x3650); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f3650-enter\",c); md_coop_p2_trace_floor(\"f3650-enter\",c); uint32_t s=0xFFFFBCE6u; uint32_t v=RD32(s); A(7)-=4; uint32_t d=A(7); WR32(d,v); fl_logic(c,v,32);",
     "P2 map collision entry trace",
 )
 replace_once(
     GEN,
     "L_36DE: { RT_POLL(0x36DE); { c->ret=RD32(A(7)); A(7)+=4; return; } }",
-    "L_36DE: { RT_POLL(0x36DE); md_coop_p2_trace_floor(\"f3650-exit\",c); { c->ret=RD32(A(7)); A(7)+=4; return; } }",
+    "L_36DE: { RT_POLL(0x36DE); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f3650-exit\",c); md_coop_p2_trace_floor(\"f3650-exit\",c); { c->ret=RD32(A(7)); A(7)+=4; return; } }",
     "P2 map collision exit trace",
 )
 
 replace_once(
     GEN,
     "L_2502: { RT_POLL(0x2502); if(cond(c,11)) goto L_2508; }",
-    "L_2502: { RT_POLL(0x2502); md_coop_p2_trace_floor(\"f2502-branch\",c); if(cond(c,11)) goto L_2508; }",
+    "L_2502: { RT_POLL(0x2502); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f2502-branch\",c); md_coop_p2_trace_floor(\"f2502-branch\",c); if(cond(c,11)) goto L_2508; }",
     "P2 map collision branch decision trace",
 )
 replace_once(
     GEN,
     "L_2504: { RT_POLL(0x2504); { uint32_t _r=0x2508u; A(7)-=4; WR32(A(7),_r); rt_shadow[rt_sp++]=_r; f_3650(c); rt_sp--; if(c->ret!=_r && !rt_fix_ret(c,_r)) return; } }",
-    "L_2504: { RT_POLL(0x2504); md_coop_p2_trace_floor(\"f2504-call\",c); { uint32_t _r=0x2508u; A(7)-=4; WR32(A(7),_r); rt_shadow[rt_sp++]=_r; f_3650(c); rt_sp--; if(c->ret!=_r && !rt_fix_ret(c,_r)) return; } }",
+    "L_2504: { RT_POLL(0x2504); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f2504-call\",c); md_coop_p2_trace_floor(\"f2504-call\",c); { uint32_t _r=0x2508u; A(7)-=4; WR32(A(7),_r); rt_shadow[rt_sp++]=_r; f_3650(c); rt_sp--; if(c->ret!=_r && !rt_fix_ret(c,_r)) return; } }",
     "P2 map collision call-site trace",
 )
 replace_once(
     GEN,
     "L_2508: { RT_POLL(0x2508); uint32_t e=0xFFFFBCF3u; uint32_t v=RD8(e); uint32_t r=v; fl_logic(c,r,8); }",
-    "L_2508: { RT_POLL(0x2508); md_coop_p2_trace_floor(\"f2508-after\",c); uint32_t e=0xFFFFBCF3u; uint32_t v=RD8(e); uint32_t r=v; fl_logic(c,r,8); }",
+    "L_2508: { RT_POLL(0x2508); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f2508-after\",c); md_coop_p2_trace_floor(\"f2508-after\",c); uint32_t e=0xFFFFBCF3u; uint32_t v=RD8(e); uint32_t r=v; fl_logic(c,r,8); }",
     "P2 map collision branch continuation trace",
 )
 
 replace_once(
     GEN,
     "L_24F2: { RT_POLL(0x24F2); if(cond(c,7)) goto L_2508; }",
-    "L_24F2: { RT_POLL(0x24F2); md_coop_p2_trace_motion(\"f24f2-optional-branch\",c); if(cond(c,7)) goto L_2508; }",
+    "L_24F2: { RT_POLL(0x24F2); if (!md_coop_p2_active) md_coop_trace_primary_floor(\"f24f2-optional-branch\",c); md_coop_p2_trace_motion(\"f24f2-optional-branch\",c); if(cond(c,7)) goto L_2508; }",
     "P2 optional collision branch trace",
 )
 replace_once(
@@ -2367,6 +2442,10 @@ checks = {
     "P2 ground-check entry and exit are traced": "md_coop_p2_trace_ground(\"f3284-enter\",c)" in g and "md_coop_p2_trace_ground(\"f3284-exit\",c)" in g and "event=p2-ground" in h,
     "P2 map collision f_3650 entry and exit are traced": "md_coop_p2_trace_floor(\"f3650-enter\",c)" in g and "md_coop_p2_trace_floor(\"f3650-exit\",c)" in g and "event=p2-floor" in h and "F226=" in h,
     "P2 map collision branch and call-site are traced": "md_coop_p2_trace_floor(\"f2502-branch\",c)" in g and "md_coop_p2_trace_floor(\"f2504-call\",c)" in g and "md_coop_p2_trace_floor(\"f2508-after\",c)" in g,
+    "P1 native floor collision branch and map routine are traced": all(x in g for x in ("md_coop_trace_primary_floor(\"f24f2-optional-branch\",c)", "md_coop_trace_primary_floor(\"f3650-enter\",c)", "md_coop_trace_primary_floor(\"f3650-exit\",c)")) and "event=p1-floor" in h,
+    "P1 and P2 floor traces have independent bounded record budgets": "md_coop_primary_floor_trace_records >= 24000u" in h and "md_coop_p2_floor_trace_records >= 24000u" in h,
+    "P2 stair ground tracing continues with bounded long-run sampling": "md_coop_p2_ground_trace_records >= 14000u" in h and "md_coop_p2_frame_count % 16u" in h,
+    "P2 optional floor-call branch remains traced after the early detailed window": 'strcmp(stage, "f24f2-optional-branch") != 0' in h and "md_coop_p2_motion_trace_records >= 14000u" in h,
     "P2 records each native BD20 vertical movement branch": "md_coop_p2_trace_motion(\"f24f2-optional-branch\",c)" in g and "md_coop_p2_trace_motion(\"f2452-vertical-branch\",c)" in g and "md_coop_p2_trace_motion(\"f2480-y-add-before\",c)" in g and "md_coop_p2_trace_motion(\"f2484-y-add-after\",c)" in g and "md_coop_p2_trace_motion(\"f227a-y-sub-before\",c)" in g and "md_coop_p2_trace_motion(\"f2818-y-store-before\",c)" in g and "md_coop_p2_trace_motion(\"f287c-y-add-before\",c)" in g and "md_coop_p2_trace_motion(\"f2984-y-clamp-before\",c)" in g and "md_coop_p2_trace_motion(\"f29ac-y-sub-before\",c)" in g and "md_coop_p2_trace_motion(\"f2ae6-y-add-before\",c)" in g and "event=p2-motion" in h,
     "P2 keeps its renderer register results for movement": "md_coop_p2_sync_call_context(p2, frame_seed);" in g and "md_coop_p2_sync_call_context(p2, primary);" not in g,
     "P2 actor trace captures CPU and private state": "p2_state_BC62_BD26=" in h and "p2_cpu d:" in h,
