@@ -120,6 +120,74 @@ def _restore_legacy_hscroll(source: str) -> tuple[str, bool]:
         raise ValueError("unexpected widescreen offset remains in f_DAF6 HScroll helper")
     return source, False
 
+def patch_live_streaming(source: str) -> tuple[str, bool]:
+    """Widen the two native-width f_50EA callers and their staging buffers.
+
+    f_50EA already supports a 32-entry loop (f_9DD4 uses one). The gameplay
+    callers f_4EE2 and f_A114 still pass 22 entries. The per-level scratch
+    block is kept within its original 304-byte reservation: row buffers start
+    at offsets 0 and 128, while the f_518E 64-byte scratch buffers stay at
+    offsets 176 and 240. The latter overlap the second row buffer only across
+    sequential f_518E/f_50EA calls.
+    """
+    changed = False
+
+    alloc_signature = "static void f_4E52(M68K *c)"
+    start, end = function_bounds(source, alloc_signature)
+    fn = source[start:end]
+    original_stride = re.compile(
+        r"uint32_t\s+e\s*=\s*A\(3\)\s*\+\s*\(int32_t\)\s*88\s*;\s*A\(3\)\s*=\s*e\s*;"
+    )
+    matches = list(original_stride.finditer(fn))
+    if len(matches) == 2:
+        replacements = [
+            "uint32_t e=A(3)+(int32_t)128; A(3)=e;",
+            "uint32_t e=A(3)+(int32_t)48; A(3)=e;",
+        ]
+        for match, replacement in reversed(list(zip(matches, replacements))):
+            fn = fn[:match.start()] + replacement + fn[match.end():]
+        source = source[:start] + fn + source[end:]
+        changed = True
+    else:
+        start, end = function_bounds(source, alloc_signature)
+        fn = source[start:end]
+        strides = re.findall(
+            r"uint32_t\s+e\s*=\s*A\(3\)\s*\+\s*\(int32_t\)\s*(128|48)\s*;\s*A\(3\)\s*=\s*e\s*;",
+            fn
+        )
+        if strides != ["128", "48"]:
+            raise ValueError("f_4E52 must place 128-byte row buffers at offsets 0/128 and retain f_518E scratch at offsets 176/240")
+
+    for signature, label, address in (
+        ("static void f_4EE2(M68K *c)", "L_4FC8", "4FC8"),
+        ("static void f_A114(M68K *c)", "L_A146", "A146"),
+    ):
+        start, end = function_bounds(source, signature)
+        fn = source[start:end]
+        original = re.compile(
+            rf"({label}:\s*\{{\s*RT_POLL\(0x{address}\);\s*)"
+            r"D\(3\)=\(uint32_t\)\(int32_t\)\(int8_t\)22;\s*"
+            r"fl_logic\(c,D\(3\),32\);"
+        )
+        patched = (
+            "D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);"
+        )
+        matches = list(original.finditer(fn))
+        if len(matches) == 1:
+            match = matches[0]
+            replacement = (
+                match.group(1)
+                + patched
+                + " fl_logic(c,D(3),32);"
+            )
+            fn = fn[:match.start()] + replacement + fn[match.end():]
+            source = source[:start] + fn + source[end:]
+            changed = True
+        elif fn.count(patched) != 1:
+            raise ValueError(f"{signature} must request 32 f_50EA entries in widescreen and 22 in native 4:3")
+    return source, changed
+
+
 def transform(source: str) -> tuple[str, bool]:
     changed = False
 
@@ -221,6 +289,9 @@ def transform(source: str) -> tuple[str, bool]:
         raise ValueError("f_507E second staging-buffer base address not found")
 
     source = source[:start] + fn + source[end:]
+
+    source, did = patch_live_streaming(source)
+    changed |= did
     return source, changed
 
 def verify(source: str) -> str | None:
@@ -228,6 +299,9 @@ def verify(source: str) -> str | None:
         start, end = function_bounds(source, MAP_SIGNATURE)
         hstart, hend = function_bounds(source, HSCROLL_SIGNATURE)
         dstart, dend = function_bounds(source, OLD_HELPER_SIGNATURE)
+        alloc_start, alloc_end = function_bounds(source, "static void f_4E52(M68K *c)")
+        level_start, level_end = function_bounds(source, "static void f_4EE2(M68K *c)")
+        menu_start, menu_end = function_bounds(source, "static void f_A114(M68K *c)")
     except ValueError as exc:
         return str(exc)
 
@@ -251,7 +325,17 @@ def verify(source: str) -> str | None:
     if "extern int md_coop_p2_active;" in source and source.count("md_coop_p2_active") == 1:
         return "stale md_coop_p2_active declaration remains after obsolete helper removal"
 
-    wide_end = 0xFFDD1E + 128 * 2
+    allocator = source[alloc_start:alloc_end]
+    strides = re.findall(
+        r"uint32_t\\s+e\\s*=\\s*A\\(3\\)\\s*\\+\\s*\\(int32_t\\)\\s*(128|48)\\s*;\\s*A\\(3\\)\\s*=\\s*e\\s*;",
+        allocator
+    )
+    if strides != ["128", "48"]:
+        return "f_4E52 must use 128-byte row spacing and keep f_518E scratch at offsets 176/240"
+    for body, name in ((source[level_start:level_end], "f_4EE2"), (source[menu_start:menu_end], "f_A114")):
+        if "D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);" not in body:
+            return f"{name} live background update must select 32 entries in widescreen"
+    wide_end = 0xFFDD1E + 304
     if wide_end > 0xFFDE4E:
         return "widescreen row buffers exceed the reserved tilemap staging region"
     return None
@@ -271,7 +355,7 @@ def main(argv: list[str]) -> int:
         if problem:
             print("ERROR: " + problem, file=sys.stderr)
             return 1
-        print("Genesis background rows OK: full 64-column rows are preloaded in widescreen")
+        print("Genesis background rows OK: full 64-column preload and 32-entry live updates are installed")
         return 0
     try:
         updated, changed = transform(source)
