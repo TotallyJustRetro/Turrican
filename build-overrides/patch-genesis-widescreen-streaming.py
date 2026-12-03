@@ -31,7 +31,7 @@ PATCHED_COORD = re.compile(
     r"DSET\(0,\s*32,\s*r\)\s*;"
 )
 LEGACY_HSCROLL = re.compile(
-    r"uint32_t\s+(?P<name>[A-Za-z_]\w*)\s*=\s*RD16\(s\)\s*;\s*"
+    r"uint32_t\s+(?P<name>[A-Za-z_]\w*)\s*=\s*RD16\((?P<src>[A-Za-z_]\w*)\)\s*;\s*"
     r"if\s*\(\s*!md_coop_p2_active\s*\)\s*"
     r"(?P=name)\s*=\s*\(\s*(?P=name)\s*-\s*\(uint32_t\)g_ws_margin\s*\)\s*&\s*0xFFFFu\s*;"
 )
@@ -88,7 +88,7 @@ def transform(source: str) -> tuple[str, bool]:
     # display-space margin itself, so the HScroll table must stay native.
     da_start, da_end = function_bounds(source, "static void f_DAF6(M68K *c)")
     da_fn = source[da_start:da_end]
-    da_fn2, legacy_count = LEGACY_HSCROLL.subn(lambda m: f"uint32_t {m.group('name')}=RD16(s);", da_fn)
+    da_fn2, legacy_count = LEGACY_HSCROLL.subn(lambda m: f"uint32_t {m.group('name')}=RD16({m.group('src')});", da_fn)
     if legacy_count:
         source = source[:da_start] + da_fn2 + source[da_end:]
         changed = True
