@@ -385,6 +385,43 @@ def patch_vdp(path: Path) -> bool:
     path.write_text(s, encoding="utf-8", newline="\n")
     return changed
 
+def patch_title_start_activation(source: str) -> tuple[str, bool]:
+    """Arm wide mode from the actual title START input, before ROM processing."""
+    changed = False
+    keyboard_old = """                    }
+                    break; /* vanilla START/OPTIONS confirmation remains with the cartridge */"""
+    keyboard_new = """                    }
+                    if(native_title_menu_selection==0) ws_title_start_pending=1;
+                    break; /* vanilla START/OPTIONS confirmation remains with the cartridge */"""
+    controller_old = """                        continue;
+                    }
+                    break;
+                }
+                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&"""
+    controller_new = """                        continue;
+                    }
+                    if(native_title_menu_selection==0) ws_title_start_pending=1;
+                    break;
+                }
+                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&"""
+    if keyboard_old in source:
+        if source.count(keyboard_old) != 1:
+            raise ValueError("title keyboard START/OPTIONS confirmation anchor is ambiguous")
+        source = source.replace(keyboard_old, keyboard_new, 1)
+        changed = True
+    elif source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") < 1:
+        raise ValueError("title keyboard START confirmation hook not found")
+    if controller_old in source:
+        if source.count(controller_old) != 1:
+            raise ValueError("title controller START/OPTIONS confirmation anchor is ambiguous")
+        source = source.replace(controller_old, controller_new, 1)
+        changed = True
+    elif source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") < 2:
+        raise ValueError("title controller START confirmation hook not found")
+    if source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") != 2:
+        raise ValueError("expected keyboard and controller START arming hooks exactly once")
+    return source, changed
+
 def patch_sdl(path: Path) -> bool:
     s = path.read_text(encoding="utf-8")
     changed = False
@@ -406,6 +443,9 @@ def patch_sdl(path: Path) -> bool:
         "static int native_title_gameplay_hud_visible(void);\n"
         "static int reborn_game_options_visible(void);\n"
         "static int ws_title_menu_seen = 0;\n"
+        "static int ws_title_start_pending = 0;\n"
+        "static int ws_title_start_committed = 0;\n"
+        "static int ws_title_start_waiting_for_hud = 0;\n"
         "static int ws_gameplay_latched = 0;\n"
         "static int ws_missing_hud_frames = 0;\n"
         "static int ws_target_margin = 0;\n"
@@ -418,19 +458,39 @@ def patch_sdl(path: Path) -> bool:
         changed = True
 
     ws_update = r'''static void ws_update(void) {
-    if (native_title_menu_scene_visible()) {
-        /* Arm the transition only after the exact Reborn title menu has appeared. */
-        ws_title_menu_seen = 1;
-        ws_gameplay_latched = 0;
+    if (ws_title_start_pending) {
+        /* SDL has consumed START from the title menu. Arm the next VDP frame
+           now, before the cartridge consumes the same input and calls f_507E. */
+        ws_title_start_pending = 0;
+        ws_title_start_committed = 1;
+        ws_title_start_waiting_for_hud = 1;
+        ws_gameplay_latched = 1;
         ws_missing_hud_frames = 0;
     } else if (reborn_game_options_visible()) {
-        /* The original cartridge GAME OPTIONS page stays native 4:3. */
+        /* OPTIONS remains native 4:3; it is distinct from choosing START. */
+        ws_title_start_committed = 0;
+        ws_title_start_waiting_for_hud = 0;
         ws_gameplay_latched = 0;
         ws_missing_hud_frames = 0;
+    } else if (ws_title_start_committed && ws_title_start_waiting_for_hud) {
+        /* Keep widescreen armed through the title-to-level transition. A red
+           gameplay HUD confirms entry; only then may a later title return
+           disable the latch. */
+        if (native_title_gameplay_hud_visible())
+            ws_title_start_waiting_for_hud = 0;
+        ws_gameplay_latched = 1;
+        ws_missing_hud_frames = 0;
+    } else if (native_title_menu_scene_visible()) {
+        /* A later return to the main title restores the centered 4:3 layout. */
+        ws_title_menu_seen = 1;
+        ws_title_start_committed = 0;
+        ws_gameplay_latched = 0;
+        ws_missing_hud_frames = 0;
+    } else if (ws_title_start_committed) {
+        ws_gameplay_latched = 1;
+        ws_missing_hud_frames = 0;
     } else if (native_menu_state == 0 && ws_title_menu_seen) {
-        /* Enable before the level map's one-time f_507E preload runs. Waiting
-           for the red HUD labels left that preload at margin=0, so its wider
-           side columns were never initialized. */
+        /* Fallback if the ROM leaves the title without a recognized SDL START. */
         ws_gameplay_latched = 1;
         ws_missing_hud_frames = 0;
     } else if (native_title_gameplay_hud_visible()) {
@@ -441,7 +501,6 @@ def patch_sdl(path: Path) -> bool:
         /* Keep the current aspect while a native pause/options modal is open. */
         ws_missing_hud_frames = 0;
     } else if (ws_gameplay_latched && ++ws_missing_hud_frames > 120) {
-        /* Allow brief HUD-free gameplay transitions without widening title cards. */
         ws_gameplay_latched = 0;
     }
 
@@ -459,6 +518,9 @@ def patch_sdl(path: Path) -> bool:
     }
 }'''
     s, did = replace_function(s, "static void ws_update(void)", ws_update)
+    changed |= did
+
+    s, did = patch_title_start_activation(s)
     changed |= did
 
     if "void md_ws_begin_frame(void)" not in s:
@@ -641,8 +703,10 @@ def verify(root: Path) -> list[str]:
         problems.append("fixed 320-pixel row addressing remains in title/menu overlays")
     if "(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h" not in sdl:
         problems.append("title/intro aspect is not kept at native 4:3")
-    for marker in ("static int ws_title_menu_seen = 0;", "native_menu_state == 0 && ws_title_menu_seen", "reborn_game_options_visible()"):
-        if marker not in sdl: problems.append("widescreen activation gate missing " + marker)
+    for marker in ("static int ws_title_menu_seen = 0;", "static int ws_title_start_pending = 0;", "static int ws_title_start_committed = 0;", "static int ws_title_start_waiting_for_hud = 0;", "ws_title_start_waiting_for_hud = 1;", "reborn_game_options_visible()", "if(native_title_menu_selection==0) ws_title_start_pending=1;"):
+        if marker not in sdl: problems.append("pre-load widescreen activation missing " + marker)
+    if sdl.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") != 2:
+        problems.append("expected keyboard and controller title START activation hooks")
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
     title_signature = "static int reborn_title_logo_visible(void)"
     if title_signature in sdl:
