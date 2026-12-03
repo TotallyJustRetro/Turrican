@@ -431,26 +431,50 @@ def patch_title_start_activation(source: str) -> tuple[str, bool]:
     return source, changed
 
 def patch_frame_boundary_commit(source: str) -> tuple[str, bool]:
-    """Commit the pending margin after presenting this frame, before ROM resumes."""
+    """Update the target after input polling; commit margin after the old frame."""
     start, end = function_bounds(source, "void md_frame_hook(void)")
     fn = source[start:end]
-    if fn.count("SDL_RenderPresent(ren);") < 1:
+    changed = False
+    present_marker = "SDL_RenderPresent(ren);"
+    if fn.count(present_marker) < 1:
         raise ValueError("md_frame_hook presentation point not found")
+
+    # md_live_mask/readpad is installed by patch-custom-game-menus.py. Its
+    # trailing reset is a stable point after SDL title input has been consumed.
+    update_marker = "ws_update();"
+    if fn.count(update_marker) > 1:
+        raise ValueError("md_frame_hook contains duplicate widescreen target updates")
+    if fn.count(update_marker) == 0:
+        input_anchor = "native_menu_resume_guard=0;"
+        if fn.count(input_anchor) != 1:
+            raise ValueError("md_frame_hook input-sampling boundary not found uniquely")
+        at = fn.index(input_anchor) + len(input_anchor)
+        fn = fn[:at] + "\n    ws_update();" + fn[at:]
+        changed = True
+    else:
+        update_at = fn.index(update_marker)
+        input_at = fn.find("native_menu_resume_guard=0;")
+        if input_at >= 0 and update_at < input_at:
+            raise ValueError("ws_update() runs before the title input and mask are sampled")
+
+    present_at = fn.rfind(present_marker)
     if fn.count("md_ws_begin_frame();") > 1:
         raise ValueError("md_frame_hook contains duplicate widescreen frame-boundary commits")
     if "md_ws_begin_frame();" in fn:
-        present_at = fn.rfind("SDL_RenderPresent(ren);")
         commit_at = fn.find("md_ws_begin_frame();", present_at)
         if commit_at < 0:
             raise ValueError("md_ws_begin_frame() must run after presenting the current frame")
-        return source, False
-    present_at = fn.rfind("SDL_RenderPresent(ren);") + len("SDL_RenderPresent(ren);")
-    fn = fn[:present_at] + (
-        "\n    /* Apply a menu-confirmed aspect change only after the old frame is\n"
-        "       presented, but before the next emulated frame can run f_507E. */\n"
-        "    md_ws_begin_frame();"
-    ) + fn[present_at:]
-    return source[:start] + fn + source[end:], True
+    else:
+        at = present_at + len(present_marker)
+        fn = fn[:at] + (
+            "\n    /* Apply a menu-confirmed aspect change only after the old frame is\n"
+            "       presented, but before the next emulated frame can run f_507E. */\n"
+            "    md_ws_begin_frame();"
+        ) + fn[at:]
+        changed = True
+
+    return (source[:start] + fn + source[end:], True) if changed else (source, False)
+
 
 def patch_sdl(path: Path) -> bool:
     s = path.read_text(encoding="utf-8")
@@ -743,10 +767,12 @@ def verify(root: Path) -> list[str]:
     try:
         frame_start, frame_end = function_bounds(sdl, "void md_frame_hook(void)")
         frame_body = sdl[frame_start:frame_end]
+        input_at = frame_body.find("native_menu_resume_guard=0;")
+        update_at = frame_body.find("ws_update();")
         present_at = frame_body.rfind("SDL_RenderPresent(ren);")
         commit_at = frame_body.find("md_ws_begin_frame();", present_at)
-        if present_at < 0 or commit_at < 0:
-            problems.append("widescreen margin must commit after presenting the old frame and before ROM resumes")
+        if input_at < 0 or update_at < input_at or present_at < update_at or commit_at < present_at:
+            problems.append("frame order must be input sampling, ws_update target, old-frame present, then margin commit")
     except ValueError as exc:
         problems.append("frame-boundary widescreen commit could not be verified: " + str(exc))
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
