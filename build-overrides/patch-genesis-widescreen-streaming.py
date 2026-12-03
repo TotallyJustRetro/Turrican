@@ -152,7 +152,7 @@ def patch_live_streaming(source: str) -> tuple[str, bool]:
         start, end = function_bounds(source, alloc_signature)
         fn = source[start:end]
         strides = re.findall(
-            r"uint32_t\s+e\s*=\s*A\(3\)\s*\+\s*\(int32_t\)\s*(128|48)\s*;\s*A\(3\)\s*=\s*e\s*;",
+        r"uint32_t\s+e\s*=\s*A\(3\)\s*\+\s*\(int32_t\)\s*(128|48)\s*;\s*A\(3\)\s*=\s*e\s*;",
             fn
         )
         if strides != ["128", "48"]:
