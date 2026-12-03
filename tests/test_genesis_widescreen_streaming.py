@@ -10,6 +10,7 @@ module=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 SOURCE=r'''#include "m68k_rt.h"
+static void f_DAF6(M68K *c);
 static void f_DAF6(M68K *c) {
 L_DB06: { RT_POLL(0xDB06); uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s); DSET(0,16,v); fl_logic(c,v,16); }
 L_DB0A: { RT_POLL(0xDB0A); uint32_t x_=op_add(c,(D(0)&0xFFFFu),D(7),16); DSET(0,16,x_); }
@@ -22,6 +23,10 @@ L_1234: { RT_POLL(0x1234); uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s); DSET(0,16
 '''
 
 class StreamPatchTests(unittest.TestCase):
+    def test_forward_declaration_is_not_counted_as_a_second_definition(self):
+        source='#include "m68k_rt.h"\\nstatic void f_DAF6(M68K *c);\\nstatic void f_DAF6(M68K *c) {}\\n'
+        self.assertEqual(module.function_bounds(source,"static void f_DAF6(M68K *c)"),(source.index("static void f_DAF6",source.index(";")+1),len(source)-1))
+
     def test_offsets_only_local_map_stream_values(self):
         updated,changed=module.transform(SOURCE)
         self.assertTrue(changed)
