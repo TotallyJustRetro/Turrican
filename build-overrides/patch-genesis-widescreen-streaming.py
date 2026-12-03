@@ -178,14 +178,19 @@ def patch_live_streaming(source: str) -> tuple[str, bool]:
             "DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu); "
             "}"
         )
+        patched_count = fn.count(patched)
         matches = list(original.finditer(fn))
-        if len(matches) == 1:
-            match = matches[0]
-            fn = fn[:match.end()] + " " + patched + fn[match.end():]
-            source = source[:start] + fn + source[end:]
-            changed = True
-        elif fn.count(patched) != 1:
+        if patched_count == 1:
+            # Already installed: leave this helper byte-for-byte unchanged.
+            continue
+        if patched_count > 1:
+            raise ValueError(f"{signature} contains duplicate live map-origin adjustments")
+        if len(matches) != 1:
             raise ValueError(f"{signature} live map origin must use the same left margin as f_507E")
+        match = matches[0]
+        fn = fn[:match.end()] + " " + patched + fn[match.end():]
+        source = source[:start] + fn + source[end:]
+        changed = True
 
     for signature, label, address in (
         ("static void f_4EE2(M68K *c)", "L_4FC8", "4FC8"),
