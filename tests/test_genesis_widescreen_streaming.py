@@ -60,6 +60,12 @@ L_50D2: { RT_POLL(0x50D2); f_546(c); }
 L_50D6: { RT_POLL(0x50D6); movem_post(c,7,0x305,4); }
 L_50DA: { RT_POLL(0x50DA); if(!cond(c,1)){ int16_t t=(int16_t)D(0)-1; DSET(0,16,t); if(t!=-1) goto L_508C; } }
 }
+static void f_50EA(M68K *c) {
+L_50F2: { RT_POLL(0x50F2); DSET(0,16,op_shift(c,0,0,D(0)&0xFFFFu,4,16)); }
+}
+static void f_518E(M68K *c) {
+L_5196: { RT_POLL(0x5196); DSET(0,16,op_shift(c,0,0,D(0)&0xFFFFu,4,16)); }
+}
 static void f_911A(M68K *c) {
 L_505C: { RT_POLL(0x505C); uint32_t e=0xFFFFDD1Eu; A(0)=e; }
 L_5062: { RT_POLL(0x5062); uint32_t v=0x100u; DSET(0,16,v); fl_logic(c,v,16); }
@@ -106,6 +112,16 @@ class StreamPatchTests(unittest.TestCase):
         menu=self.function(updated,"static void f_A114(M68K *c)")
         self.assertIn("D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);",level)
         self.assertIn("D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);",menu)
+
+    def test_live_refresh_helpers_keep_the_preload_left_margin(self):
+        updated,changed=module.transform(SOURCE)
+        self.assertTrue(changed)
+        expected="DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu);"
+        for signature in ("static void f_50EA(M68K *c)","static void f_518E(M68K *c)"):
+            body=self.function(updated,signature)
+            self.assertIn("map_margin=((uint32_t)g_ws_margin+15u)/16u;",body)
+            self.assertIn(expected,body)
+            self.assertEqual(body.count("if(g_ws_margin>0)"),1)
 
     def test_live_row_buffers_are_128_bytes_without_overrunning_reserved_workspace(self):
         updated,changed=module.transform(SOURCE)
