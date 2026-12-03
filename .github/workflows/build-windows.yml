@@ -279,6 +279,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'f_507E background-row regression tests failed.' }
           Write-Host 'Widescreen f_507E rows: 32 longwords / 128 bytes; native 4:3 rows: 22 longwords / 88 bytes.'
 
+      - name: Add read-only Genesis live-stream diagnostics
+        shell: pwsh
+        run: |
+          $patch = Join-Path $PWD 'build-overrides/patch-genesis-widescreen-stream-trace.py'
+          python -m py_compile $patch
+          if ($LASTEXITCODE -ne 0) { throw 'Genesis stream trace patch syntax validation failed.' }
+          python $patch $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Installing read-only Genesis stream diagnostics failed.' }
+          python $patch --verify $env:MEGATURRICAN_PROJECT
+          if ($LASTEXITCODE -ne 0) { throw 'Genesis stream trace verification failed.' }
+          python -m unittest discover -s tests -p test_genesis_widescreen_stream_trace.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Genesis stream trace regression tests failed.' }
+          Write-Host 'The game will write MegaTurrican-ws-stream-trace.txt with source strides and buffer pointers.'
+
       - name: Protect P1-owned camera from P2 shared-RAM writes
         shell: pwsh
         run: |
