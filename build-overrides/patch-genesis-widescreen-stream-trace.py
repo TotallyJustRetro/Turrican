@@ -25,24 +25,10 @@ static uint32_t md_ws_trace_active_pc;
 
 def _inject_shared_trace_state(path):
     source = path.read_text(encoding="utf-8")
-    declarations = (
-        "static FILE *md_ws_stream_trace_file;",
-        "static unsigned md_ws_trace_origin_count;",
-        "static unsigned md_ws_trace_blob_count;",
-        "static unsigned md_ws_trace_map_count;",
-        "static unsigned md_ws_trace_dma_count;",
-        "static unsigned md_ws_trace_composite_count;",
-        "static unsigned md_ws_trace_plane_count;",
-        "static uint32_t md_ws_trace_active_site;",
-        "static uint32_t md_ws_trace_active_pc;",
-    )
-    present = [declaration in source for declaration in declarations]
-    if all(present):
+    if "/* Shared state for read-only widescreen diagnostics. */" in source:
         return False
-    if any(present):
-        raise RuntimeError("Partial Genesis trace-state declarations already exist in harness.c.")
     import re
-    marker = re.search(r"(?m)^\s*static\s+FILE\s*\*\s*md_ws_trace_open\s*\(", source)
+    marker = re.search(r"(?m)^\\s*static\\s+FILE\\s*\\*\\s*md_ws_trace_open\\s*\\(", source)
     if not marker:
         raise RuntimeError("Could not locate md_ws_trace_open() to install shared trace-state declarations.")
     source = source[:marker.start()] + _SHARED_TRACE_STATE + source[marker.start():]
