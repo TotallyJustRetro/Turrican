@@ -43,5 +43,45 @@ def patch_harness(path):
     after = path.read_text(encoding="utf-8")
     return after != before
 
+
+def _fix_generated_vdp_trace_sampling(root):
+    """Use bounded trace counters; draw_plane/vdp_render_line have no frame local."""
+    from pathlib import Path as _Path
+    import re as _re
+
+    path = _Path(root) / "runtime" / "vdp.c"
+    if not path.is_file():
+        return False
+    source = path.read_text(encoding="utf-8")
+    pattern = _re.compile(
+        r"\bframe\s*<=\s*24\s*\|\|\s*\(\s*frame\s*%\s*120\s*\)\s*==\s*0\b"
+    )
+    matches = list(pattern.finditer(source))
+    if not matches:
+        return False
+    if len(matches) != 2:
+        raise RuntimeError(
+            "Expected two frame-based VDP trace sampling gates, found "
+            + str(len(matches))
+        )
+    counters = iter((
+        "md_ws_trace_plane_count <= 24u || (md_ws_trace_plane_count % 120u) == 0u",
+        "md_ws_trace_composite_count <= 24u || (md_ws_trace_composite_count % 120u) == 0u",
+    ))
+    updated, count = pattern.subn(lambda _match: next(counters), source)
+    if count != 2:
+        raise RuntimeError("Could not replace both VDP trace sampling gates")
+    path.write_text(updated, encoding="utf-8", newline="\n")
+    return True
+
+
+_original_trace_main = main
+def main(argv):
+    result = _original_trace_main(argv)
+    if result == 0 and argv:
+        _fix_generated_vdp_trace_sampling(argv[-1])
+    return result
+
+
 if _WRAPPER_NAME == "__main__":
     raise SystemExit(main(sys.argv))
