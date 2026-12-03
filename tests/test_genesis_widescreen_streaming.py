@@ -25,7 +25,7 @@ L_1234: { RT_POLL(0x1234); uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s); DSET(0,16
 class StreamPatchTests(unittest.TestCase):
     def test_forward_declaration_is_not_counted_as_a_second_definition(self):
         source='#include "m68k_rt.h"\\nstatic void f_DAF6(M68K *c);\\nstatic void f_DAF6(M68K *c) {}\\n'
-        self.assertEqual(module.function_bounds(source,"static void f_DAF6(M68K *c)"),(source.index("static void f_DAF6",source.index(";")+1),len(source)-1))
+        self.assertEqual(module.function_bounds(source,"static void f_DAF6(M68K *c)"),(source.index("static void f_DAF6",source.index(";")+1),source.rindex("}")+1))
 
     def test_offsets_only_local_map_stream_values(self):
         updated,changed=module.transform(SOURCE)
