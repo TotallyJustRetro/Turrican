@@ -1573,6 +1573,15 @@ if "md_coop_p2_service_event(c)" not in header:
     )
     if count != 1:
         raise SystemExit("local co-op patch: could not safely wrap RT_POLL event/IRQ dispatch")
+if "void md_coop_trace_primary_floor(const char *stage, M68K *cpu);" not in header:
+    marker = "#define RT_POLL(pc)"
+    if marker not in header:
+        raise SystemExit("local co-op patch: RT_POLL declaration anchor missing for P1 floor trace")
+    header = header.replace(
+        marker,
+        "void md_coop_trace_primary_floor(const char *stage, M68K *cpu);\n" + marker,
+        1,
+    )
 RT_HEADER.write_text(header, encoding="utf-8", newline="\n")
 
 

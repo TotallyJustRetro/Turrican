@@ -33,6 +33,10 @@ class LocalCoopCollisionTraceTests(unittest.TestCase):
         self.assertIn('strcmp(stage, "f24f2-optional-branch") != 0', self.source)
         self.assertIn("md_coop_p2_motion_trace_records >= 14000u", self.source)
 
+    def test_primary_trace_prototype_is_added_even_to_prepatched_headers(self):
+        self.assertIn('if "void md_coop_trace_primary_floor(const char *stage, M68K *cpu);" not in header:', self.source)
+        self.assertIn("P1 floor trace", self.source)
+
     def test_diagnostics_do_not_override_native_collision_branch(self):
         self.assertIn('if(cond(c,7)) goto L_2508;', self.source)
         self.assertNotIn('if(cond(c,7) && !md_coop_p2_active) goto L_2508;', self.source)
