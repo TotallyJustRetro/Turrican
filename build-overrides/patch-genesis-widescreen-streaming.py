@@ -105,6 +105,11 @@ def transform(source: str) -> tuple[str, bool]:
     if "g_ws_margin" in da_fn:
         raise ValueError("legacy widescreen margin must not be applied to f_DAF6 HScroll values")
 
+    # The legacy migration above can shorten f_DAF6, which appears before
+    # f_DD0E in generated source. Recompute byte offsets before replacing it.
+    start, end = function_bounds(source, TARGET_SIGNATURE)
+    fn = source[start:end]
+
     original = MAP_COORD.search(fn)
     patched = PATCHED_COORD.search(fn)
     if original:
