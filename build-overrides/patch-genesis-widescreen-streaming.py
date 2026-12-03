@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 
 HOOKS = {
-    "0xFFFFBC94u": "uint32_t v=(RD16(s) - (uint32_t)g_ws_margin) & 0xFFFFu;",
-    "0xFFFFBC96u": "uint32_t v=(RD16(s) - (uint32_t)g_ws_margin) & 0xFFFFu;",
+    "0xFFFFBC94u": "uint32_t v=RD16(s); if(!md_coop_p2_active) v=(v - (uint32_t)g_ws_margin) & 0xFFFFu;",
+    "0xFFFFBC96u": "uint32_t v=RD16(s); if(!md_coop_p2_active) v=(v - (uint32_t)g_ws_margin) & 0xFFFFu;",
 }
 
 def function_bounds(source: str, signature: str) -> tuple[int, int]:
@@ -32,25 +32,31 @@ def function_bounds(source: str, signature: str) -> tuple[int, int]:
     raise ValueError(f"unterminated function {signature}")
 
 def transform(source: str) -> tuple[str,bool]:
+    declarations = []
     if "extern int g_ws_margin;" not in source:
-        anchor='#include "m68k_rt.h"'
-        if source.count(anchor)!=1:
-            raise ValueError("recomp_gen.c m68k_rt.h include anchor not found uniquely")
-        source=source.replace(anchor,anchor+"\n\nextern int g_ws_margin; /* display-only margin for VDP map streaming */",1)
-        changed=True
-    else:
-        changed=False
-        if source.count("extern int g_ws_margin;")!=1:
-            raise ValueError("duplicate g_ws_margin declarations in recomp_gen.c")
+        declarations.append("extern int g_ws_margin; /* display-only margin for VDP map streaming */")
+    if "extern int md_coop_p2_active;" not in source:
+        declarations.append("extern int md_coop_p2_active; /* P2 uses the native shared camera */")
+    changed = bool(declarations)
+    if declarations:
+        lines = source.splitlines(keepends=True)
+        include_positions = [i for i,line in enumerate(lines) if line.lstrip().startswith("#include ")]
+        if not include_positions:
+            raise ValueError("recomp_gen.c include section not found")
+        at = include_positions[-1] + 1
+        lines[at:at] = ["\\n", *[line + "\\n" for line in declarations]]
+        source = "".join(lines)
+    if source.count("extern int g_ws_margin;") != 1 or source.count("extern int md_coop_p2_active;") != 1:
+        raise ValueError("duplicate widescreen/co-op declarations in recomp_gen.c")
 
     start,end=function_bounds(source,"static void f_DAF6(M68K *c)")
     fn=source[start:end]
     for address,replacement in HOOKS.items():
-        pattern=re.compile(
-            rf"uint32_t\s+s\s*=\s*{re.escape(address)}\s*;\s*"
-            r"uint32_t\s+v\s*=\s*RD16\(s\)\s*;"
+        plain_read = re.compile(
+            rf"uint32_t\\s+s\\s*=\\s*{re.escape(address)}\\s*;\\s*"
+            r"uint32_t\\s+v\\s*=\\s*RD16\\(s\\)\\s*;"
         )
-        matches=list(pattern.finditer(fn))
+        matches=list(plain_read.finditer(fn))
         if len(matches)==1:
             m=matches[0]
             original=m.group(0)
@@ -58,9 +64,14 @@ def transform(source: str) -> tuple[str,bool]:
             fn=fn[:m.start()]+new+fn[m.end():]
             changed=True
         elif len(matches)==0:
-            expected=rf"uint32_t\s+s\s*=\s*{re.escape(address)}\s*;\s*{re.escape(replacement)}"
-            if not re.search(expected,fn):
-                raise ValueError(f"{address} map-stream read anchor missing or already altered unexpectedly")
+            expected = re.compile(
+                rf"uint32_t\\s+s\\s*=\\s*{re.escape(address)}\\s*;\\s*"
+                r"uint32_t\\s+v\\s*=\\s*RD16\\(s\\)\\s*;\\s*"
+                r"if\\s*\\(\\s*!\\s*md_coop_p2_active\\s*\\)\\s*"
+                r"v\\s*=\\s*\\(\\s*v\\s*-\\s*\\(uint32_t\\)g_ws_margin\\s*\\)\\s*&\\s*0xFFFFu\\s*;"
+            )
+            if not expected.search(fn):
+                raise ValueError(f"{address} P1-only map-stream read anchor missing or already altered unexpectedly")
         else:
             raise ValueError(f"multiple {address} map-stream reads found in f_DAF6")
     source=source[:start]+fn+source[end:]
@@ -69,6 +80,8 @@ def transform(source: str) -> tuple[str,bool]:
 def verify(source: str) -> str | None:
     if source.count("extern int g_ws_margin;")!=1:
         return "expected exactly one g_ws_margin declaration"
+    if source.count("extern int md_coop_p2_active;")!=1:
+        return "expected exactly one md_coop_p2_active declaration"
     try:
         start,end=function_bounds(source,"static void f_DAF6(M68K *c)")
     except ValueError as exc:
@@ -77,8 +90,13 @@ def verify(source: str) -> str | None:
     for address in HOOKS:
         if fn.count(address)!=1:
             return f"expected exactly one {address} use inside f_DAF6"
-        if fn.count("(RD16(s) - (uint32_t)g_ws_margin) & 0xFFFFu")<2:
-            return "both map-stream reads must apply the local display margin"
+    p1_adjustments = re.findall(
+        r"if\\s*\\(\\s*!\\s*md_coop_p2_active\\s*\\)\\s*"
+        r"v\\s*=\\s*\\(\\s*v\\s*-\\s*\\(uint32_t\\)g_ws_margin\\s*\\)\\s*&\\s*0xFFFFu\\s*;",
+        fn
+    )
+    if len(p1_adjustments)!=2:
+        return "both map-stream reads must apply margin only during P1 execution"
     # Writes to these words elsewhere in the game remain legitimate. Only the
     # local values read by f_DAF6 are adjusted by this patch.
     return None
