@@ -118,8 +118,8 @@ class StreamPatchTests(unittest.TestCase):
         # sequentially, and the full shared workspace ends exactly at DE4E.
         row_starts=[0,128]
         scratch_starts=[176,240]
-        self.assertEqual([0xFFDD1E+x for x in row_starts],[0xFFFFDD1E,0xFFFFDD9E])
-        self.assertEqual([0xFFDD1E+x for x in scratch_starts],[0xFFFFDDCE,0xFFFFDE0E])
+        self.assertEqual([0xFFFFDD1E+x for x in row_starts],[0xFFFFDD1E,0xFFFFDD9E])
+        self.assertEqual([0xFFFFDD1E+x for x in scratch_starts],[0xFFFFDDCE,0xFFFFDE0E])
         self.assertEqual(0xFFFFDD1E+304,0xFFFFDE4E)
 
     def test_native_4_3_layout_is_retained(self):
