@@ -97,7 +97,7 @@ class WidescreenStreamTraceTests(unittest.TestCase):
     def test_trace_is_guarded_to_known_sites_and_bounded(self):
         self.assertIn("counts[slot][wide] >= limit",module.TRACE_HELPER)
         self.assertIn("site == 0x0200u",module.TRACE_HELPER)
-        self.assertIn("counts[4][2]",module.TRACE_HELPER) if False else None
+        self.assertIn("static unsigned counts[4][2]",module.TRACE_HELPER)
         self.assertIn("site == 0x50EAu",module.TRACE_HELPER)
         self.assertIn("site == 0x518Eu",module.TRACE_HELPER)
         self.assertIn("SDL_GetBasePath()",module.TRACE_HELPER)
