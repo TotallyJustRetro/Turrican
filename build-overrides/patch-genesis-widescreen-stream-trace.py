@@ -27,9 +27,10 @@ void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
                         uint32_t a1, uint32_t a2, uint32_t a3,
                         uint32_t a6) {
     static FILE *trace_file;
-    static unsigned counts[3][2];
+    static unsigned counts[4][2];
     unsigned slot, limit;
-    if (site == 0x507Eu) { slot = 0; limit = 96; }
+    if (site == 0x0200u) { slot = 3; limit = 1; }
+    else if (site == 0x507Eu) { slot = 0; limit = 96; }
     else if (site == 0x50EAu) { slot = 1; limit = 192; }
     else if (site == 0x518Eu) { slot = 2; limit = 192; }
     else return;
@@ -87,7 +88,7 @@ void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
         }
         fprintf(trace_file,
             "Genesis widescreen stream trace; read-only; output=%s\n"
-            "Records per site: f_507E=96, f_50EA=192, f_518E=192, "
+            "Records per site: f_0200=1, f_507E=96, f_50EA=192, f_518E=192, "
             "separate native and widescreen counters\n", trace_path);
     }
 
@@ -111,7 +112,7 @@ void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
     }
 
     /* Snapshot the start of the source row-index stream. */
-    if (a0) {
+    if (a0 && site != 0x0200u) {
         unsigned sample = (unsigned)(d3 & 0xFFFFu);
         if (sample > 40u) sample = 40u;
         fprintf(trace_file, " SRC[0:%u]=", sample);
@@ -201,6 +202,8 @@ def patch_recomp(path: Path) -> bool:
         raise ValueError("duplicate md_ws_stream_trace declarations")
 
     sites = [
+        ("static void f_200(M68K *c)", "L_200: { RT_POLL(0x200);",
+         "md_ws_stream_trace(0x0200u,D(0),D(1),D(2),D(3),A(0),A(1),A(2),A(3),A(6));"),
         ("static void f_507E(M68K *c)", "L_507E: { RT_POLL(0x507E);",
          "md_ws_stream_trace(0x507Eu,D(0),D(1),D(2),D(3),A(0),A(1),A(2),A(3),A(6));"),
         ("static void f_50EA(M68K *c)", "L_5108: { RT_POLL(0x5108);",
@@ -239,6 +242,7 @@ def verify(root: Path) -> str | None:
         if recomp.count("extern void md_ws_stream_trace(") != 1:
             return "expected one trace helper declaration in recomp_gen.c"
         expected = [
+            ("static void f_200(M68K *c)", "md_ws_stream_trace(0x0200u"),
             ("static void f_507E(M68K *c)", "md_ws_stream_trace(0x507Eu"),
             ("static void f_50EA(M68K *c)", "md_ws_stream_trace(0x50EAu"),
             ("static void f_518E(M68K *c)", "md_ws_stream_trace(0x518Eu"),
@@ -266,7 +270,7 @@ def main(argv: list[str]) -> int:
         if problem:
             print("ERROR: " + problem, file=sys.stderr)
             return 1
-        print("Widescreen stream diagnostics verified: f_507E, f_50EA, f_518E")
+        print("Widescreen stream diagnostics verified: boot f_200, f_507E, f_50EA, f_518E")
         return 0
     try:
         c1 = patch_harness(harness)
