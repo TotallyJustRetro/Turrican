@@ -45,7 +45,7 @@ def patch_harness(path):
 
 
 def _fix_generated_vdp_trace_sampling(root):
-    """Use bounded trace counters; draw_plane/vdp_render_line have no frame local."""
+    """Use file-local counters in vdp.c; the renderer functions have no frame local."""
     from pathlib import Path as _Path
     import re as _re
 
@@ -53,26 +53,47 @@ def _fix_generated_vdp_trace_sampling(root):
     if not path.is_file():
         return False
     source = path.read_text(encoding="utf-8")
+    changed = False
     pattern = _re.compile(
         r"\bframe\s*<=\s*24\s*\|\|\s*\(\s*frame\s*%\s*120\s*\)\s*==\s*0\b"
     )
     matches = list(pattern.finditer(source))
-    if not matches:
-        return False
-    if len(matches) != 2:
-        raise RuntimeError(
-            "Expected two frame-based VDP trace sampling gates, found "
-            + str(len(matches))
+    if matches:
+        if len(matches) != 2:
+            raise RuntimeError(
+                "Expected two frame-based VDP trace sampling gates, found "
+                + str(len(matches))
+            )
+        counters = iter((
+            "md_ws_trace_plane_count <= 24u || (md_ws_trace_plane_count % 120u) == 0u",
+            "md_ws_trace_composite_count <= 24u || (md_ws_trace_composite_count % 120u) == 0u",
+        ))
+        source, count = pattern.subn(lambda _match: next(counters), source)
+        if count != 2:
+            raise RuntimeError("Could not replace both VDP trace sampling gates")
+        changed = True
+
+    declarations = (
+        "static unsigned md_ws_trace_plane_count;",
+        "static unsigned md_ws_trace_composite_count;",
+    )
+    present = [declaration in source for declaration in declarations]
+    if not all(present):
+        if any(present):
+            raise RuntimeError("Partial VDP trace counter declarations already exist")
+        include_lines = list(_re.finditer(r"(?m)^[ \t]*#[ \t]*include\b[^\n]*(?:\n|$)", source))
+        insert_at = include_lines[-1].end() if include_lines else 0
+        state = (
+            "/* File-local sampling state for read-only widescreen VDP diagnostics. */\n"
+            + declarations[0] + "\n"
+            + declarations[1] + "\n\n"
         )
-    counters = iter((
-        "md_ws_trace_plane_count <= 24u || (md_ws_trace_plane_count % 120u) == 0u",
-        "md_ws_trace_composite_count <= 24u || (md_ws_trace_composite_count % 120u) == 0u",
-    ))
-    updated, count = pattern.subn(lambda _match: next(counters), source)
-    if count != 2:
-        raise RuntimeError("Could not replace both VDP trace sampling gates")
-    path.write_text(updated, encoding="utf-8", newline="\n")
-    return True
+        source = source[:insert_at] + state + source[insert_at:]
+        changed = True
+
+    if changed:
+        path.write_text(source, encoding="utf-8", newline="\n")
+    return changed
 
 
 _original_trace_main = main
