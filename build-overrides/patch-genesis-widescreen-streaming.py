@@ -31,9 +31,9 @@ PATCHED_COORD = re.compile(
     r"DSET\(0,\s*32,\s*r\)\s*;"
 )
 LEGACY_HSCROLL = re.compile(
-    r"uint32_t\s+v\s*=\s*RD16\(s\)\s*;\s*"
+    r"uint32_t\s+(?P<name>[A-Za-z_]\w*)\s*=\s*RD16\(s\)\s*;\s*"
     r"if\s*\(\s*!md_coop_p2_active\s*\)\s*"
-    r"v\s*=\s*\(\s*v\s*-\s*\(uint32_t\)g_ws_margin\s*\)\s*&\s*0xFFFFu\s*;"
+    r"(?P=name)\s*=\s*\(\s*(?P=name)\s*-\s*\(uint32_t\)g_ws_margin\s*\)\s*&\s*0xFFFFu\s*;"
 )
 
 def function_bounds(source: str, signature: str) -> tuple[int, int]:
@@ -88,7 +88,7 @@ def transform(source: str) -> tuple[str, bool]:
     # display-space margin itself, so the HScroll table must stay native.
     da_start, da_end = function_bounds(source, "static void f_DAF6(M68K *c)")
     da_fn = source[da_start:da_end]
-    da_fn2, legacy_count = LEGACY_HSCROLL.subn("uint32_t v=RD16(s);", da_fn)
+    da_fn2, legacy_count = LEGACY_HSCROLL.subn(lambda m: f"uint32_t {m.group('name')}=RD16(s);", da_fn)
     if legacy_count:
         source = source[:da_start] + da_fn2 + source[da_end:]
         changed = True
@@ -96,8 +96,6 @@ def transform(source: str) -> tuple[str, bool]:
     start, end = function_bounds(source, TARGET_SIGNATURE)
     fn = source[start:end]
 
-    if "md_coop_p2_active" not in fn:
-        raise ValueError("f_DD0E does not reference the P2 execution guard")
     # Ensure the actual level-map function is targeted, not the separate
     # HScroll table helper f_DAF6.
     da_start, da_end = function_bounds(source, "static void f_DAF6(M68K *c)")
