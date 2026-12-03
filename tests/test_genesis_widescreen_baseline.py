@@ -176,6 +176,10 @@ static void title_input_fixture(SDL_Event *e) {
         }
     }
 }
+void md_frame_hook(void) {
+    ws_update();
+    SDL_RenderPresent(ren);
+}
 """
 
 class GenesisWidescreenBaselineTests(unittest.TestCase):
@@ -261,6 +265,8 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertEqual(s.count("if(native_title_menu_selection==0) ws_title_start_pending = 1;"),2)
             self.assertIn("ws_target_margin = 0;",s)
             self.assertIn("void md_ws_begin_frame(void)",s)
+            frame=s[s.index("void md_frame_hook(void)"):]
+            self.assertLess(frame.index("SDL_RenderPresent(ren);"),frame.index("md_ws_begin_frame();"))
             self.assertIn("(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h",s)
             self.assertIn("4.0/3.0;",s)
 
