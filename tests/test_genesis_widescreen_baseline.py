@@ -176,8 +176,9 @@ static void title_input_fixture(SDL_Event *e) {
         }
     }
 }
+static int native_menu_resume_guard=0;
 void md_frame_hook(void) {
-    ws_update();
+    native_menu_resume_guard=0;
     SDL_RenderPresent(ren);
 }
 """
@@ -266,6 +267,8 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("ws_target_margin = 0;",s)
             self.assertIn("void md_ws_begin_frame(void)",s)
             frame=s[s.index("void md_frame_hook(void)"):]
+            self.assertLess(frame.index("native_menu_resume_guard=0;"),frame.index("ws_update();"))
+            self.assertLess(frame.index("ws_update();"),frame.index("SDL_RenderPresent(ren);"))
             self.assertLess(frame.index("SDL_RenderPresent(ren);"),frame.index("md_ws_begin_frame();"))
             self.assertIn("(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h",s)
             self.assertIn("4.0/3.0;",s)
