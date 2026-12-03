@@ -44,6 +44,9 @@ class WidescreenStreamTraceTests(unittest.TestCase):
             h=(root/"runtime"/"harness.c").read_text()
             c=(root/"recomp_gen.c").read_text()
             self.assertIn("MegaTurrican-ws-stream-trace.txt",h)
+            self.assertIn("SDL_GetBasePath()",h)
+            self.assertIn("SDL_ShowSimpleMessageBox",h)
+            self.assertNotIn('getenv("TEMP")',h)
             self.assertIn("BUF34=",h)
             self.assertIn("SRC[0:%u]",h)
             self.assertIn("md_ws_stream_trace(0x507Eu",c)
@@ -73,13 +76,27 @@ class WidescreenStreamTraceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"f_50EA"):
                 module.patch_recomp(root/"recomp_gen.c")
 
+    def test_replaces_preexisting_temp_helper_with_executable_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            self.make_project(root)
+            legacy=module.TRACE_HELPER.replace("SDL_GetBasePath()", 'getenv("TEMP")')
+            with (root/"runtime"/"harness.c").open("a",encoding="utf-8") as f:
+                f.write("\\n"+legacy)
+            self.assertTrue(module.patch_harness(root/"runtime"/"harness.c"))
+            h=(root/"runtime"/"harness.c").read_text()
+            self.assertIn("SDL_GetBasePath()",h)
+            self.assertNotIn('getenv("TEMP")',h)
+            self.assertIsNone(module.verify(root))
+
     def test_trace_is_guarded_to_known_sites_and_bounded(self):
         self.assertIn("counts[slot][wide] >= limit",module.TRACE_HELPER)
         self.assertIn("site == 0x50EAu",module.TRACE_HELPER)
         self.assertIn("site == 0x518Eu",module.TRACE_HELPER)
-        self.assertIn('getenv("TEMP")',module.TRACE_HELPER)
+        self.assertIn("SDL_GetBasePath()",module.TRACE_HELPER)
         self.assertIn('wide ? "widescreen" : "native"',module.TRACE_HELPER)
         self.assertIn("fflush(trace_file)",module.TRACE_HELPER)
+        self.assertIn("SDL_ShowSimpleMessageBox",module.TRACE_HELPER)
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
