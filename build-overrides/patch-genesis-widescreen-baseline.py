@@ -386,38 +386,43 @@ def patch_vdp(path: Path) -> bool:
     return changed
 
 def patch_title_start_activation(source: str) -> tuple[str, bool]:
-    """Arm wide mode from the actual title START input, before ROM processing."""
+    """Arm widescreen from the actual title START input before ROM processing."""
     changed = False
-    keyboard_old = """                    }
-                    break; /* vanilla START/OPTIONS confirmation remains with the cartridge */"""
-    keyboard_new = """                    }
-                    if(native_title_menu_selection==0) ws_title_start_pending=1;
-                    break; /* vanilla START/OPTIONS confirmation remains with the cartridge */"""
-    controller_old = """                        continue;
-                    }
-                    break;
-                }
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&"""
-    controller_new = """                        continue;
-                    }
-                    if(native_title_menu_selection==0) ws_title_start_pending=1;
-                    break;
-                }
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&"""
-    if keyboard_old in source:
-        if source.count(keyboard_old) != 1:
-            raise ValueError("title keyboard START/OPTIONS confirmation anchor is ambiguous")
-        source = source.replace(keyboard_old, keyboard_new, 1)
+    keyboard_marker = "break; /* vanilla START/OPTIONS confirmation remains with the cartridge */"
+    if source.count(keyboard_marker) == 1:
+        at = source.index(keyboard_marker)
+        line_start = source.rfind("\n", 0, at) + 1
+        indent = source[line_start:at]
+        source = source[:at] + (
+            "if(native_title_menu_selection==0) ws_title_start_pending=1;\n"
+            + indent + keyboard_marker
+        ) + source[at + len(keyboard_marker):]
         changed = True
     elif source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") < 1:
         raise ValueError("title keyboard START confirmation hook not found")
-    if controller_old in source:
-        if source.count(controller_old) != 1:
-            raise ValueError("title controller START/OPTIONS confirmation anchor is ambiguous")
-        source = source.replace(controller_old, controller_new, 1)
+
+    controller_break = re.compile(
+        r"(?m)^(?P<break_indent>[ \t]*)break;\\n"
+        r"(?P<close_indent>[ \t]*)\\}\\n"
+        r"(?P<if_indent>[ \t]*)if\\(e\\.cbutton\\.button==SDL_CONTROLLER_BUTTON_B\\s*&&"
+    )
+    matches = list(controller_break.finditer(source))
+    if len(matches) == 1:
+        match = matches[0]
+        replacement = (
+            match.group("break_indent")
+            + "if(native_title_menu_selection==0) ws_title_start_pending=1;\\n"
+            + match.group("break_indent") + "break;\\n"
+            + match.group("close_indent") + "}\\n"
+            + match.group("if_indent") + "if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&"
+        )
+        source = source[:match.start()] + replacement + source[match.end():]
         changed = True
+    elif len(matches) != 0:
+        raise ValueError("title controller START confirmation anchor is ambiguous")
     elif source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") < 2:
         raise ValueError("title controller START confirmation hook not found")
+
     if source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") != 2:
         raise ValueError("expected keyboard and controller START arming hooks exactly once")
     return source, changed
