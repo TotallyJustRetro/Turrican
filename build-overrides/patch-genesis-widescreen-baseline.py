@@ -430,6 +430,28 @@ def patch_title_start_activation(source: str) -> tuple[str, bool]:
         raise ValueError("expected keyboard and controller START arming hooks exactly once")
     return source, changed
 
+def patch_frame_boundary_commit(source: str) -> tuple[str, bool]:
+    """Commit the pending margin after presenting this frame, before ROM resumes."""
+    start, end = function_bounds(source, "void md_frame_hook(void)")
+    fn = source[start:end]
+    if fn.count("SDL_RenderPresent(ren);") < 1:
+        raise ValueError("md_frame_hook presentation point not found")
+    if fn.count("md_ws_begin_frame();") > 1:
+        raise ValueError("md_frame_hook contains duplicate widescreen frame-boundary commits")
+    if "md_ws_begin_frame();" in fn:
+        present_at = fn.rfind("SDL_RenderPresent(ren);")
+        commit_at = fn.find("md_ws_begin_frame();", present_at)
+        if commit_at < 0:
+            raise ValueError("md_ws_begin_frame() must run after presenting the current frame")
+        return source, False
+    present_at = fn.rfind("SDL_RenderPresent(ren);") + len("SDL_RenderPresent(ren);")
+    fn = fn[:present_at] + (
+        "\n    /* Apply a menu-confirmed aspect change only after the old frame is\n"
+        "       presented, but before the next emulated frame can run f_507E. */\n"
+        "    md_ws_begin_frame();"
+    ) + fn[present_at:]
+    return source[:start] + fn + source[end:], True
+
 def patch_sdl(path: Path) -> bool:
     s = path.read_text(encoding="utf-8")
     changed = False
@@ -529,6 +551,9 @@ def patch_sdl(path: Path) -> bool:
     changed |= did
 
     s, did = patch_title_start_activation(s)
+    changed |= did
+
+    s, did = patch_frame_boundary_commit(s)
     changed |= did
 
     if "void md_ws_begin_frame(void)" not in s:
@@ -715,6 +740,15 @@ def verify(root: Path) -> list[str]:
         if marker not in sdl: problems.append("pre-load widescreen activation missing " + marker)
     if sdl.count("if(native_title_menu_selection==0) ws_title_start_pending = 1;") != 2:
         problems.append("expected keyboard and controller title START activation hooks")
+    try:
+        frame_start, frame_end = function_bounds(sdl, "void md_frame_hook(void)")
+        frame_body = sdl[frame_start:frame_end]
+        present_at = frame_body.rfind("SDL_RenderPresent(ren);")
+        commit_at = frame_body.find("md_ws_begin_frame();", present_at)
+        if present_at < 0 or commit_at < 0:
+            problems.append("widescreen margin must commit after presenting the old frame and before ROM resumes")
+    except ValueError as exc:
+        problems.append("frame-boundary widescreen commit could not be verified: " + str(exc))
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
     title_signature = "static int reborn_title_logo_visible(void)"
     if title_signature in sdl:
