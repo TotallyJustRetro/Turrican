@@ -158,6 +158,35 @@ def patch_live_streaming(source: str) -> tuple[str, bool]:
         if strides != ["128", "48"]:
             raise ValueError("f_4E52 must place 128-byte row buffers at offsets 0/128 and retain f_518E scratch at offsets 176/240")
 
+    # The initial f_507E preload already shifts its source origin left by
+    # ceil(g_ws_margin / 16) map cells. The live horizontal and vertical
+    # refresh helpers must use the same origin or their next update replaces
+    # the correctly loaded edge with data from the native 4:3 window.
+    for signature, label, address in (
+        ("static void f_50EA(M68K *c)", "L_50F2", "50F2"),
+        ("static void f_518E(M68K *c)", "L_5196", "5196"),
+    ):
+        start, end = function_bounds(source, signature)
+        fn = source[start:end]
+        original = re.compile(
+            rf"({label}:\s*\{{\s*RT_POLL\(0x{address}\);\s*"
+            r"DSET\(0,16,op_shift\(c,0,0,D\(0\)&0xFFFFu,4,16\)\);\s*\})"
+        )
+        patched = (
+            "if(g_ws_margin>0) { "
+            "uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u; "
+            "DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu); "
+            "}"
+        )
+        matches = list(original.finditer(fn))
+        if len(matches) == 1:
+            match = matches[0]
+            fn = fn[:match.end()] + " " + patched + fn[match.end():]
+            source = source[:start] + fn + source[end:]
+            changed = True
+        elif fn.count(patched) != 1:
+            raise ValueError(f"{signature} live map origin must use the same left margin as f_507E")
+
     for signature, label, address in (
         ("static void f_4EE2(M68K *c)", "L_4FC8", "4FC8"),
         ("static void f_A114(M68K *c)", "L_A146", "A146"),
@@ -302,6 +331,8 @@ def verify(source: str) -> str | None:
         alloc_start, alloc_end = function_bounds(source, "static void f_4E52(M68K *c)")
         level_start, level_end = function_bounds(source, "static void f_4EE2(M68K *c)")
         menu_start, menu_end = function_bounds(source, "static void f_A114(M68K *c)")
+        row_start, row_end = function_bounds(source, "static void f_50EA(M68K *c)")
+        col_start, col_end = function_bounds(source, "static void f_518E(M68K *c)")
     except ValueError as exc:
         return str(exc)
 
@@ -331,6 +362,14 @@ def verify(source: str) -> str | None:
     for body, name in ((source[level_start:level_end], "f_4EE2"), (source[menu_start:menu_end], "f_A114")):
         if "D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);" not in body:
             return f"{name} live background update must select 32 entries in widescreen"
+    live_origin_patch = (
+        "if(g_ws_margin>0) { uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u; "
+        "DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu); }"
+    )
+    if source[row_start:row_end].count(live_origin_patch) != 1:
+        return "f_50EA live horizontal refresh does not share f_507E's left-shifted map origin"
+    if source[col_start:col_end].count(live_origin_patch) != 1:
+        return "f_518E live vertical refresh does not share f_507E's left-shifted map origin"
     wide_end = 0xFFDD1E + 304
     if wide_end > 0xFFDE4E:
         return "widescreen row buffers exceed the reserved tilemap staging region"
@@ -351,7 +390,7 @@ def main(argv: list[str]) -> int:
         if problem:
             print("ERROR: " + problem, file=sys.stderr)
             return 1
-        print("Genesis background rows OK: full 64-column preload and 32-entry live updates are installed")
+        print("Genesis background rows OK: full 64-column preload and origin-aligned live updates are installed")
         return 0
     try:
         updated, changed = transform(source)
@@ -364,7 +403,7 @@ def main(argv: list[str]) -> int:
         return 1
     if changed:
         path.write_text(updated, encoding="utf-8", newline="\n")
-        print("Installed full-width f_507E background rows for widescreen.")
+        print("Installed full-width preload and origin-aligned live background streaming for widescreen.")
     else:
         print("Full-width f_507E background rows already installed.")
     return 0
