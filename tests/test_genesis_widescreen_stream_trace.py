@@ -67,7 +67,8 @@ class WidescreenStreamTraceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=pathlib.Path(tmp)
             self.make_project(root)
-            (root/"recomp_gen.c").write_text(RECOMP.replace("static void f_50EA(M68K *c) {\\nL_5108: { RT_POLL(0x5108); DSET(1,16,D(3)); }\\n}\\n",""),encoding="utf-8")
+            missing=RECOMP.replace("static void f_50EA(M68K *c)", "static void f_9999(M68K *c)")
+            (root/"recomp_gen.c").write_text(missing,encoding="utf-8")
             module.patch_harness(root/"runtime"/"harness.c")
             with self.assertRaisesRegex(ValueError,"f_50EA"):
                 module.patch_recomp(root/"recomp_gen.c")
