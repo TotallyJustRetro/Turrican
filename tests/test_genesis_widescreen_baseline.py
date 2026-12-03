@@ -136,13 +136,55 @@ static void frame(void) { int w=vdp.width; int tw=w+g_ws_margin*2; SDL_UpdateTex
 const char *renderer = "direct3d11";
 """
 
+TITLE_EVENT_FIXTURE = r"""
+static int native_title_menu_selection=0;
+static void title_input_fixture(SDL_Event *e) {
+    if(native_menu_state==0 && native_title_menu_scene_visible()) {
+        if(e->type==SDL_KEYDOWN && !e->key.repeat) {
+            switch(e->key.keysym.sym) {
+            case SDLK_RETURN:case SDLK_x:
+                if(native_title_menu_selection>=2) {
+                    if(native_title_menu_sfx(1)) {
+                        native_title_pending_selection=native_title_menu_selection;
+                        native_title_pending_open=1;
+                    } else {
+                        native_title_open_selected();
+                    }
+                    continue;
+                }
+                break; /* vanilla START/OPTIONS confirmation remains with the cartridge */
+            }
+        }
+        if(e->type==SDL_CONTROLLERBUTTONDOWN) {
+            if(e->cbutton.button==SDL_CONTROLLER_BUTTON_A ||
+               e->cbutton.button==SDL_CONTROLLER_BUTTON_START) {
+                if(native_title_menu_selection>=2) {
+                    if(native_title_menu_sfx(1)) {
+                        native_title_pending_selection=native_title_menu_selection;
+                        native_title_pending_open=1;
+                    } else {
+                        native_title_open_selected();
+                    }
+                    continue;
+                }
+                break;
+            }
+            if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&
+               native_title_menu_selection>=2) {
+                native_title_menu_selection=1;
+            }
+        }
+    }
+}
+"""
+
 class GenesisWidescreenBaselineTests(unittest.TestCase):
     def make_project(self, root):
         (root / "runtime").mkdir()
         (root / "runtime/harness.c").write_text(HARNESS, encoding="utf-8")
         (root / "runtime/vdp.h").write_text(VDP_H, encoding="utf-8")
         (root / "runtime/vdp.c").write_text(VDP_C, encoding="utf-8")
-        (root / "runtime/sdl_main.c").write_text(SDL, encoding="utf-8")
+        (root / "runtime/sdl_main.c").write_text(SDL + TITLE_EVENT_FIXTURE, encoding="utf-8")
         (root / "config.ini").write_text("aspect=0\n", encoding="utf-8")
 
     def install(self, root):
@@ -213,6 +255,10 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("native_menu_state == 0 && ws_title_menu_seen",s)
             self.assertIn("native_title_gameplay_hud_visible()",s)
             self.assertIn("native_menu_state > 0",s)
+            self.assertIn("ws_title_start_pending = 1;",s)
+            self.assertIn("ws_title_start_committed = 1;",s)
+            self.assertIn("ws_title_start_waiting_for_hud = 1;",s)
+            self.assertEqual(s.count("if(native_title_menu_selection==0) ws_title_start_pending=1;"),2)
             self.assertIn("ws_target_margin = 0;",s)
             self.assertIn("void md_ws_begin_frame(void)",s)
             self.assertIn("(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h",s)
