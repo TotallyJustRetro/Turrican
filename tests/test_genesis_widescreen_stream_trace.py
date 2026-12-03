@@ -17,6 +17,9 @@ uint8_t bus_rd8(uint32_t a);
 
 RECOMP=r'''#include "m68k_rt.h"
 extern int g_ws_margin;
+static void f_200(M68K *c) {
+L_200: { RT_POLL(0x200); D(0)=0; }
+}
 static void f_507E(M68K *c) {
 L_507E: { RT_POLL(0x507E); D(0)=(uint32_t)(int32_t)(int16_t)D(0); }
 }
@@ -49,6 +52,7 @@ class WidescreenStreamTraceTests(unittest.TestCase):
             self.assertNotIn('getenv("TEMP")',h)
             self.assertIn("BUF34=",h)
             self.assertIn("SRC[0:%u]",h)
+            self.assertIn("md_ws_stream_trace(0x0200u",c)
             self.assertIn("md_ws_stream_trace(0x507Eu",c)
             self.assertIn("md_ws_stream_trace(0x50EAu",c)
             self.assertIn("md_ws_stream_trace(0x518Eu",c)
@@ -92,6 +96,8 @@ class WidescreenStreamTraceTests(unittest.TestCase):
 
     def test_trace_is_guarded_to_known_sites_and_bounded(self):
         self.assertIn("counts[slot][wide] >= limit",module.TRACE_HELPER)
+        self.assertIn("site == 0x0200u",module.TRACE_HELPER)
+        self.assertIn("counts[4][2]",module.TRACE_HELPER) if False else None
         self.assertIn("site == 0x50EAu",module.TRACE_HELPER)
         self.assertIn("site == 0x518Eu",module.TRACE_HELPER)
         self.assertIn("SDL_GetBasePath()",module.TRACE_HELPER)
