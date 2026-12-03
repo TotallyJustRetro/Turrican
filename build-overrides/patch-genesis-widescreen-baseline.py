@@ -388,17 +388,20 @@ def patch_vdp(path: Path) -> bool:
 def patch_title_start_activation(source: str) -> tuple[str, bool]:
     """Arm widescreen from the actual title START input before ROM processing."""
     changed = False
+    marker = "if(native_title_menu_selection==0) ws_title_start_pending = 1;"
+    if source.count(marker) == 2:
+        return source, False
     keyboard_marker = "break; /* vanilla START/OPTIONS confirmation remains with the cartridge */"
     if source.count(keyboard_marker) == 1:
         at = source.index(keyboard_marker)
         line_start = source.rfind("\n", 0, at) + 1
         indent = source[line_start:at]
         source = source[:at] + (
-            "if(native_title_menu_selection==0) ws_title_start_pending=1;\n"
+            "if(native_title_menu_selection==0) ws_title_start_pending = 1;\n"
             + indent + keyboard_marker
         ) + source[at + len(keyboard_marker):]
         changed = True
-    elif source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") < 1:
+    elif source.count("if(native_title_menu_selection==0) ws_title_start_pending = 1;") < 1:
         raise ValueError("title keyboard START confirmation hook not found")
 
     controller_break = re.compile(
@@ -411,7 +414,7 @@ def patch_title_start_activation(source: str) -> tuple[str, bool]:
         match = matches[0]
         replacement = (
             match.group("break_indent")
-            + "if(native_title_menu_selection==0) ws_title_start_pending=1;\n"
+            + "if(native_title_menu_selection==0) ws_title_start_pending = 1;\n"
             + match.group("break_indent") + "break;\n"
             + match.group("close_indent") + "}\n"
             + match.group("if_indent") + "if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&"
@@ -420,10 +423,10 @@ def patch_title_start_activation(source: str) -> tuple[str, bool]:
         changed = True
     elif len(matches) != 0:
         raise ValueError("title controller START confirmation anchor is ambiguous")
-    elif source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") < 2:
+    elif source.count("if(native_title_menu_selection==0) ws_title_start_pending = 1;") < 2:
         raise ValueError("title controller START confirmation hook not found")
 
-    if source.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") != 2:
+    if source.count("if(native_title_menu_selection==0) ws_title_start_pending = 1;") != 2:
         raise ValueError("expected keyboard and controller START arming hooks exactly once")
     return source, changed
 
@@ -708,9 +711,9 @@ def verify(root: Path) -> list[str]:
         problems.append("fixed 320-pixel row addressing remains in title/menu overlays")
     if "(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h" not in sdl:
         problems.append("title/intro aspect is not kept at native 4:3")
-    for marker in ("static int ws_title_menu_seen = 0;", "static int ws_title_start_pending = 0;", "static int ws_title_start_committed = 0;", "static int ws_title_start_waiting_for_hud = 0;", "ws_title_start_waiting_for_hud = 1;", "reborn_game_options_visible()", "if(native_title_menu_selection==0) ws_title_start_pending=1;"):
+    for marker in ("static int ws_title_menu_seen = 0;", "static int ws_title_start_pending = 0;", "static int ws_title_start_committed = 0;", "static int ws_title_start_waiting_for_hud = 0;", "ws_title_start_waiting_for_hud = 1;", "reborn_game_options_visible()", "if(native_title_menu_selection==0) ws_title_start_pending = 1;"):
         if marker not in sdl: problems.append("pre-load widescreen activation missing " + marker)
-    if sdl.count("if(native_title_menu_selection==0) ws_title_start_pending=1;") != 2:
+    if sdl.count("if(native_title_menu_selection==0) ws_title_start_pending = 1;") != 2:
         problems.append("expected keyboard and controller title START activation hooks")
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
     title_signature = "static int reborn_title_logo_visible(void)"
