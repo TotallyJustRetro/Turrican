@@ -84,9 +84,9 @@ $newSpawn = @'
     try {
       fs.writeFileSync(
         tracePath,
-        'Genesis widescreen stream trace; launcher startup marker\\n' +
-        'portable_directory=' + traceDirectory + '\\n' +
-        'Waiting for native host startup and map streaming records.\\n'
+        'Genesis widescreen stream trace; launcher startup marker\n' +
+        'portable_directory=' + traceDirectory + '\n' +
+        'Waiting for native host startup and map streaming records.\n'
       );
     } catch (error) {
       console.error('Could not create MegaTurrican-ws-stream-trace.txt in the portable folder:', error);
