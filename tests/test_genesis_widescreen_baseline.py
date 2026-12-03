@@ -98,6 +98,8 @@ static void shade(int w,int h){
         for(int x=0;x<w;x++) d[x]=s[x];
     }
 }
+static int native_menu_state=0;
+static int reborn_game_options_visible(void){ return 0; }
 static int native_title_menu_scene_visible(void){ return 0; }
 static int native_title_gameplay_hud_visible(void){
     int y=0,x=0; const uint32_t *row=&vdp.fb[y*320]; return row[x]!=0;
@@ -201,12 +203,16 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("md_vdp_restore_frame(vdp.fb, backdrop)",s)
             self.assertIn("md_vdp_restore_frame(vdp.fb, native_pause_backdrop)",s)
 
-    def test_title_and_intro_stay_4_3_until_gameplay_hud_is_detected(self):
+    def test_title_menu_exit_arms_widescreen_before_initial_map_preload(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp); self.make_project(root); self.install(root)
             s=(root/"runtime/sdl_main.c").read_text()
             self.assertIn("native_title_menu_scene_visible()",s)
+            self.assertIn("reborn_game_options_visible()",s)
+            self.assertIn("ws_title_menu_seen = 1;",s)
+            self.assertIn("native_menu_state == 0 && ws_title_menu_seen",s)
             self.assertIn("native_title_gameplay_hud_visible()",s)
+            self.assertIn("native_menu_state > 0",s)
             self.assertIn("ws_target_margin = 0;",s)
             self.assertIn("void md_ws_begin_frame(void)",s)
             self.assertIn("(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h",s)
