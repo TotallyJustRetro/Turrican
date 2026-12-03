@@ -83,6 +83,11 @@ def _insert_declarations(source: str) -> tuple[str, bool]:
 def transform(source: str) -> tuple[str, bool]:
     source, changed = _insert_declarations(source)
 
+    # Fail on an unknown/missing level-map builder before checking optional
+    # migration from the old HScroll patch.
+    start, end = function_bounds(source, TARGET_SIGNATURE)
+    fn = source[start:end]
+
     # Undo the earlier HScroll-table offset in f_DAF6, if this source tree
     # was already patched by an older local build. The renderer applies its
     # display-space margin itself, so the HScroll table must stay native.
@@ -92,9 +97,6 @@ def transform(source: str) -> tuple[str, bool]:
     if legacy_count:
         source = source[:da_start] + da_fn2 + source[da_end:]
         changed = True
-
-    start, end = function_bounds(source, TARGET_SIGNATURE)
-    fn = source[start:end]
 
     # Ensure the actual level-map function is targeted, not the separate
     # HScroll table helper f_DAF6.
