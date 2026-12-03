@@ -774,7 +774,7 @@ def verify(root: Path) -> list[str]:
         frame_body = sdl[frame_start:frame_end]
         input_at = frame_body.find("native_menu_resume_guard=0;")
         post_input_updates = [
-            match.start() for match in re.finditer(r"ws_update\\(\\);", frame_body)
+            match.start() for match in re.finditer(re.escape("ws_update();"), frame_body)
             if match.start() > input_at
         ]
         update_at = post_input_updates[0] if len(post_input_updates) == 1 else -1
