@@ -79,6 +79,18 @@ $newSpawn = @'
       if (startupTimer) clearTimeout(startupTimer);
       resolve(result);
     };
+    const traceDirectory = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
+    const tracePath = path.join(traceDirectory, 'MegaTurrican-ws-stream-trace.txt');
+    try {
+      fs.writeFileSync(
+        tracePath,
+        'Genesis widescreen stream trace; launcher startup marker\\n' +
+        'portable_directory=' + traceDirectory + '\\n' +
+        'Waiting for native host startup and map streaming records.\\n'
+      );
+    } catch (error) {
+      console.error('Could not create MegaTurrican-ws-stream-trace.txt in the portable folder:', error);
+    }
     const child = spawn(exe, [romPath, configPath], {
       detached: true,
       stdio: 'ignore',
