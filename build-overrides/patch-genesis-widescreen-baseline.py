@@ -404,6 +404,8 @@ def patch_sdl(path: Path) -> bool:
     prototypes = (
         "static int native_title_menu_scene_visible(void);\n"
         "static int native_title_gameplay_hud_visible(void);\n"
+        "static int reborn_game_options_visible(void);\n"
+        "static int ws_title_menu_seen = 0;\n"
         "static int ws_gameplay_latched = 0;\n"
         "static int ws_missing_hud_frames = 0;\n"
         "static int ws_target_margin = 0;\n"
@@ -417,13 +419,29 @@ def patch_sdl(path: Path) -> bool:
 
     ws_update = r'''static void ws_update(void) {
     if (native_title_menu_scene_visible()) {
+        /* Arm the transition only after the exact Reborn title menu has appeared. */
+        ws_title_menu_seen = 1;
         ws_gameplay_latched = 0;
         ws_missing_hud_frames = 0;
-    } else if (native_title_gameplay_hud_visible()) {
+    } else if (reborn_game_options_visible()) {
+        /* The original cartridge GAME OPTIONS page stays native 4:3. */
+        ws_gameplay_latched = 0;
+        ws_missing_hud_frames = 0;
+    } else if (native_menu_state == 0 && ws_title_menu_seen) {
+        /* Enable before the level map's one-time f_507E preload runs. Waiting
+           for the red HUD labels left that preload at margin=0, so its wider
+           side columns were never initialized. */
         ws_gameplay_latched = 1;
         ws_missing_hud_frames = 0;
+    } else if (native_title_gameplay_hud_visible()) {
+        /* Fallback for direct gameplay entry without seeing the title menu. */
+        ws_gameplay_latched = 1;
+        ws_missing_hud_frames = 0;
+    } else if (native_menu_state > 0) {
+        /* Keep the current aspect while a native pause/options modal is open. */
+        ws_missing_hud_frames = 0;
     } else if (ws_gameplay_latched && ++ws_missing_hud_frames > 120) {
-        /* Allow brief HUD-free transitions, but don't widen logos or title cards. */
+        /* Allow brief HUD-free gameplay transitions without widening title cards. */
         ws_gameplay_latched = 0;
     }
 
@@ -623,6 +641,8 @@ def verify(root: Path) -> list[str]:
         problems.append("fixed 320-pixel row addressing remains in title/menu overlays")
     if "(cfg.aspect==3 && ws_gameplay_latched)?(double)tw/h" not in sdl:
         problems.append("title/intro aspect is not kept at native 4:3")
+    for marker in ("static int ws_title_menu_seen = 0;", "native_menu_state == 0 && ws_title_menu_seen", "reborn_game_options_visible()"):
+        if marker not in sdl: problems.append("widescreen activation gate missing " + marker)
     if "const uint32_t *s=&vdp.fb[y*stride];" not in sdl: problems.append("SDL shade does not read expanded framebuffer stride")
     title_signature = "static int reborn_title_logo_visible(void)"
     if title_signature in sdl:
