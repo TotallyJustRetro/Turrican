@@ -110,7 +110,10 @@ class StreamPatchTests(unittest.TestCase):
         )
         updated,changed=module.transform(source)
         self.assertTrue(changed)
-        fn=self.function(updated,"static void f_DD0E(M68K *c)")
+        self.assertIn("static void f_DD0E(M68K *c) {",updated)
+        dd0e_start=updated.index("static void f_DD0E(M68K *c) {")
+        dd0e_end=updated.index("\nstatic void f_507E",dd0e_start)
+        fn=updated[dd0e_start:dd0e_end]
         self.assertNotIn("g_ws_margin",fn)
         self.assertNotIn("md_coop_p2_active",fn)
         self.assertIn("uint32_t r=((v&0x3FFu)&0xFFFFFFFFu)",fn)
@@ -126,7 +129,10 @@ class StreamPatchTests(unittest.TestCase):
         )
         updated,changed=module.transform(source)
         self.assertTrue(changed)
-        fn=self.function(updated,"static void f_DAF6(M68K *c)")
+        self.assertIn("static void f_DAF6(M68K *c) {",updated)
+        da_start=updated.index("static void f_DAF6(M68K *c) {")
+        da_end=updated.index("\nstatic void f_DD0E",da_start)
+        fn=updated[da_start:da_end]
         self.assertNotIn("g_ws_margin",fn)
         self.assertIn("uint32_t v=RD16(s);",fn)
 
