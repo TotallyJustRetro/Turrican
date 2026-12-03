@@ -17,6 +17,7 @@ on:
     paths:
       - '.github/workflows/build-windows.yml'
       - 'build-overrides/**'
+      - 'tests/**'
       - 'MegaTurrican_Windows_Build_Kit.zip.enc'
 
 permissions:
