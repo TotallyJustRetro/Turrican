@@ -498,7 +498,7 @@ def patch_sdl(path: Path) -> bool:
     # latched only after gameplay begins, so intro logos and the title screen
     # remain native 4:3 compositions.
     prototypes = (
-        /* The native menu storage is declared later in this translation unit. */
+        # The native menu storage is declared later in this translation unit.
         "static int native_menu_state;\n"
         "static int native_title_menu_scene_visible(void);\n"
         "static int native_title_gameplay_hud_visible(void);\n"
