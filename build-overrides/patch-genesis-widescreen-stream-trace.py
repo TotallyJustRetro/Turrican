@@ -118,7 +118,7 @@ def patch_recomp(path: Path) -> bool:
         ("static void f_50EA(M68K *c)", "L_5108: { RT_POLL(0x5108);",
          "md_ws_stream_trace(0x50EAu,D(0),D(1),D(2),D(3),A(0),A(1),A(2),A(3),A(6));"),
         ("static void f_518E(M68K *c)", "L_51AE: { RT_POLL(0x51AE);",
-         "md_ws_stream_trace(0x518Eu,D(0),D(1),D(2),D(3),A(0),A(1),A(2),A(3),A(6));"),
+         "md_ws_stream_trace(0x518Eu,D(0),D(1),D(2),D(3),A(2),A(0),A(1),A(3),A(6));"),
     ]
     for signature, marker, call in sites:
         start, end = function_bounds(source, signature)
