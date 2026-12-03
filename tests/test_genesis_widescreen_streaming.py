@@ -104,9 +104,10 @@ class StreamPatchTests(unittest.TestCase):
         source=SOURCE.replace(
             "uint32_t v=(D(0)&0xFFFFFFFFu); uint32_t r=((v&0x3FFu)&0xFFFFFFFFu);",
             "uint32_t v=(D(0)&0xFFFFFFFFu); uint32_t r=(v&0x3FFu); if(!md_coop_p2_active && g_ws_margin>0) { uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u; r=(r-map_margin)&0x3FFu; }"
-        ).replace(
-            "static void f_DD0E(M68K *c) {",
-            "extern int md_coop_p2_active;\\nstatic void f_DD0E(M68K *c) {"
+        )
+        source=source.replace(
+            '#include "m68k_rt.h"',
+            '#include "m68k_rt.h"\\nextern int md_coop_p2_active;'
         )
         updated,changed=module.transform(source)
         self.assertTrue(changed)
@@ -123,9 +124,10 @@ class StreamPatchTests(unittest.TestCase):
         source=SOURCE.replace(
             "uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s);",
             "uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s); if(!md_coop_p2_active) v=(v-(uint32_t)g_ws_margin)&0xFFFFu;"
-        ).replace(
-            "static void f_DAF6(M68K *c) {",
-            "extern int md_coop_p2_active;\\nstatic void f_DAF6(M68K *c) {"
+        )
+        source=source.replace(
+            '#include "m68k_rt.h"',
+            '#include "m68k_rt.h"\\nextern int md_coop_p2_active;'
         )
         updated,changed=module.transform(source)
         self.assertTrue(changed)
