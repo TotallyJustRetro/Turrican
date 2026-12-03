@@ -1,26 +1,36 @@
 #!/usr/bin/env python3
-"""Preload both widescreen edges in the game's real level-map builder.
+"""Widen the actual Genesis background row builder for the expanded viewport.
 
-f_DD0E converts 16x16-pixel level-map cells into VDP tilemap data. Its D0
-coordinate is a 10-bit world-map cell index and the source lookup multiplies
-it by 16 bytes (D0 << 4). Move only that local lookup origin left by enough
-whole map cells to cover the viewport margin. This does not write camera RAM,
-change HScroll registers, or alter collision/world coordinates.
+The runtime report identifies f_507E as the level/background tilemap uploader.
+Its native path emits 22 longwords (88 bytes) into each of two row buffers.
+That covers 44 8-pixel tiles, which leaves the newly exposed widescreen edges
+unpopulated. In widescreen mode this patch emits 32 longwords (128 bytes) per
+row, fills the complete 64-column Genesis name-table row, moves the second
+scratch buffer from $FFDD76 to $FFDD9E, and moves the source map origin left by
+ceil(g_ws_margin / 16) 16-pixel map cells. The 4:3 path retains its original
+22-entry/88-byte layout.
+
+The previous attempted f_DD0E patch was incorrect: f_DD0E is a generic 10-bit
+mask helper, not the level-map builder. This installer removes that obsolete
+hook from already-patched working trees.
 """
 from __future__ import annotations
+
 import argparse
 import re
 import sys
 from pathlib import Path
 
-TARGET_SIGNATURE = "static void f_DD0E(M68K *c)"
-MAP_COORD = re.compile(
-    r"uint32_t\s+v\s*=\s*\(\s*D\(0\)\s*&\s*0xFFFFFFFFu\s*\)\s*;\s*"
-    r"uint32_t\s+r\s*=\s*\(\s*\(\s*v\s*&\s*0x3FFu\s*\)\s*&\s*0xFFFFFFFFu\s*\)\s*;\s*"
-    r"fl_logic\(c,\s*r,\s*32\)\s*;\s*"
-    r"DSET\(0,\s*32,\s*r\)\s*;"
+MAP_SIGNATURE = "static void f_507E(M68K *c)"
+OLD_HELPER_SIGNATURE = "static void f_DD0E(M68K *c)"
+HSCROLL_SIGNATURE = "static void f_DAF6(M68K *c)"
+
+ORIGINAL_DD0E = (
+    "uint32_t v=(D(0)&0xFFFFFFFFu); "
+    "uint32_t r=((v&0x3FFu)&0xFFFFFFFFu); "
+    "fl_logic(c,r,32); DSET(0,32,r);"
 )
-PATCHED_COORD = re.compile(
+OLD_DD0E_PATCH = re.compile(
     r"uint32_t\s+v\s*=\s*\(\s*D\(0\)\s*&\s*0xFFFFFFFFu\s*\)\s*;\s*"
     r"uint32_t\s+r\s*=\s*\(\s*v\s*&\s*0x3FFu\s*\)\s*;\s*"
     r"if\s*\(\s*!md_coop_p2_active\s*&&\s*g_ws_margin\s*>\s*0\s*\)\s*\{\s*"
@@ -30,10 +40,18 @@ PATCHED_COORD = re.compile(
     r"fl_logic\(c,\s*r,\s*32\)\s*;\s*"
     r"DSET\(0,\s*32,\s*r\)\s*;"
 )
+
 LEGACY_HSCROLL = re.compile(
     r"uint32_t\s+(?P<name>[A-Za-z_]\w*)\s*=\s*RD16\((?P<src>[A-Za-z_]\w*)\)\s*;\s*"
     r"if\s*\(\s*!md_coop_p2_active\s*\)\s*"
     r"(?P=name)\s*=\s*\(\s*(?P=name)\s*-\s*\(uint32_t\)g_ws_margin\s*\)\s*&\s*0xFFFFu\s*;"
+)
+
+OFFSET_PATCHED = re.compile(
+    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*\{\s*"
+    r"uint32_t\s+map_margin\s*=\s*\(\s*\(uint32_t\)g_ws_margin\s*\+\s*15u\s*\)\s*/\s*16u\s*;\s*"
+    r"DSET\(0,\s*16,\s*\(\s*\(D\(0\)\s*&\s*0xFFFFu\s*\)\s*-\s*map_margin\s*\)\s*&\s*0xFFFFu\s*\)\s*;\s*"
+    r"\}\s*D\(0\)=\(uint32_t\)\(int32_t\)\(int16_t\)D\(0\);\s*fl_logic\(c,D\(0\),32\);"
 )
 
 def function_bounds(source: str, signature: str) -> tuple[int, int]:
@@ -54,100 +72,188 @@ def function_bounds(source: str, signature: str) -> tuple[int, int]:
     raise ValueError(f"unterminated function definition {signature}")
 
 def margin_cells(margin_pixels: int) -> int:
-    if margin_pixels <= 0:
-        return 0
-    return (margin_pixels + 15) // 16
+    return 0 if margin_pixels <= 0 else (margin_pixels + 15) // 16
 
-def _insert_declarations(source: str) -> tuple[str, bool]:
-    declarations = []
-    if "extern int g_ws_margin;" not in source:
-        declarations.append("extern int g_ws_margin; /* display-only level-map look-ahead */")
-    if "extern int md_coop_p2_active;" not in source:
-        declarations.append("extern int md_coop_p2_active; /* keep P2 world coordinates native */")
-    if not declarations:
-        if source.count("extern int g_ws_margin;") != 1 or source.count("extern int md_coop_p2_active;") != 1:
-            raise ValueError("duplicate widescreen/co-op declarations in recomp_gen.c")
+def row_bytes(margin_pixels: int) -> int:
+    return 128 if margin_pixels > 0 else 88
+
+def _insert_margin_declaration(source: str) -> tuple[str, bool]:
+    if source.count("extern int g_ws_margin;") > 1:
+        raise ValueError("duplicate g_ws_margin declarations in recomp_gen.c")
+    if "extern int g_ws_margin;" in source:
         return source, False
-
     lines = source.splitlines(keepends=True)
     include_positions = [i for i, line in enumerate(lines) if line.lstrip().startswith("#include ")]
     if not include_positions:
         raise ValueError("recomp_gen.c include section not found")
     at = include_positions[-1] + 1
-    lines[at:at] = ["\n"] + [line + "\n" for line in declarations]
-    updated = "".join(lines)
-    if updated.count("extern int g_ws_margin;") != 1 or updated.count("extern int md_coop_p2_active;") != 1:
-        raise ValueError("duplicate widescreen/co-op declarations in recomp_gen.c")
-    return updated, True
+    lines[at:at] = ["\n", "extern int g_ws_margin; /* widened background row builder */\n"]
+    return "".join(lines), True
+
+def _remove_obsolete_dd0e_hook(source: str) -> tuple[str, bool]:
+    try:
+        start, end = function_bounds(source, OLD_HELPER_SIGNATURE)
+    except ValueError:
+        return source, False
+    fn = source[start:end]
+    updated, count = OLD_DD0E_PATCH.subn(ORIGINAL_DD0E, fn, count=1)
+    if count:
+        source = source[:start] + updated + source[end:]
+        return source, True
+    if "g_ws_margin" in fn or "md_coop_p2_active" in fn:
+        raise ValueError("unexpected partial widescreen modification remains in f_DD0E")
+    return source, False
+
+def _restore_legacy_hscroll(source: str) -> tuple[str, bool]:
+    try:
+        start, end = function_bounds(source, HSCROLL_SIGNATURE)
+    except ValueError:
+        return source, False
+    fn = source[start:end]
+    updated, count = LEGACY_HSCROLL.subn(
+        lambda m: f"uint32_t {m.group('name')}=RD16({m.group('src')});",
+        fn
+    )
+    if count:
+        return source[:start] + updated + source[end:], True
+    if "g_ws_margin" in fn:
+        raise ValueError("unexpected widescreen offset remains in f_DAF6 HScroll helper")
+    return source, False
 
 def transform(source: str) -> tuple[str, bool]:
-    source, changed = _insert_declarations(source)
+    changed = False
 
-    # Fail on an unknown/missing level-map builder before checking optional
-    # migration from the old HScroll patch.
-    start, end = function_bounds(source, TARGET_SIGNATURE)
-    fn = source[start:end]
+    source, did = _remove_obsolete_dd0e_hook(source)
+    changed |= did
+    source, did = _restore_legacy_hscroll(source)
+    changed |= did
 
-    # Undo the earlier HScroll-table offset in f_DAF6, if this source tree
-    # was already patched by an older local build. The renderer applies its
-    # display-space margin itself, so the HScroll table must stay native.
-    da_start, da_end = function_bounds(source, "static void f_DAF6(M68K *c)")
-    da_fn = source[da_start:da_end]
-    da_fn2, legacy_count = LEGACY_HSCROLL.subn(lambda m: f"uint32_t {m.group('name')}=RD16({m.group('src')});", da_fn)
-    if legacy_count:
-        source = source[:da_start] + da_fn2 + source[da_end:]
-        changed = True
-
-    # Ensure the actual level-map function is targeted, not the separate
-    # HScroll table helper f_DAF6.
-    da_start, da_end = function_bounds(source, "static void f_DAF6(M68K *c)")
-    da_fn = source[da_start:da_end]
-    if "g_ws_margin" in da_fn:
-        raise ValueError("legacy widescreen margin must not be applied to f_DAF6 HScroll values")
-
-    # The legacy migration above can shorten f_DAF6, which appears before
-    # f_DD0E in generated source. Recompute byte offsets before replacing it.
-    start, end = function_bounds(source, TARGET_SIGNATURE)
-    fn = source[start:end]
-
-    original = MAP_COORD.search(fn)
-    patched = PATCHED_COORD.search(fn)
-    if original:
-        replacement = (
-            "uint32_t v=(D(0)&0xFFFFFFFFu);\n"
-            "  uint32_t r=(v&0x3FFu);\n"
-            "  if(!md_coop_p2_active && g_ws_margin>0) {\n"
-            "      uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u;\n"
-            "      r=(r-map_margin)&0x3FFu;\n"
-            "  }\n"
-            "  fl_logic(c,r,32);\n"
-            "  DSET(0,32,r);"
+    # The obsolete f_DD0E and f_DAF6 hooks may have been the only users of the
+    # old co-op declaration. Remove it only when nothing else references it.
+    if source.count("md_coop_p2_active") == 1:
+        source = re.sub(
+            r"(?m)^\s*extern int md_coop_p2_active;[^\n]*\n",
+            "",
+            source,
+            count=1
         )
-        fn = fn[:original.start()] + replacement + fn[original.end():]
         changed = True
-    elif not patched:
-        raise ValueError("f_DD0E 10-bit level-map X lookup anchor not found")
+
+    source, did = _insert_margin_declaration(source)
+    changed |= did
+
+    start, end = function_bounds(source, MAP_SIGNATURE)
+    fn = source[start:end]
+
+    offset_original = re.compile(
+        r"(L_507E:\s*\{\s*RT_POLL\(0x507E\);\s*)"
+        r"D\(0\)=\(uint32_t\)\(int32_t\)\(int16_t\)D\(0\);\s*"
+        r"fl_logic\(c,D\(0\),32\);"
+    )
+    m = offset_original.search(fn)
+    if m:
+        replacement = (
+            m.group(1)
+            + "if(g_ws_margin>0) { "
+            "uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u; "
+            "DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu); "
+            "} "
+            "D(0)=(uint32_t)(int32_t)(int16_t)D(0); fl_logic(c,D(0),32);"
+        )
+        fn = fn[:m.start()] + replacement + fn[m.end():]
+        changed = True
+    elif not OFFSET_PATCHED.search(fn):
+        raise ValueError("f_507E horizontal map-origin setup not found")
+
+    count_original = re.compile(
+        r"D\(1\)=\(uint32_t\)\(int32_t\)\(int8_t\)21;\s*fl_logic\(c,D\(1\),32\);"
+    )
+    count_patched = re.compile(
+        r"D\(1\)=\(uint32_t\)\(int32_t\)\(int8_t\)\(g_ws_margin>0\?31:21\);\s*"
+        r"fl_logic\(c,D\(1\),32\);"
+    )
+    m = count_original.search(fn)
+    if m:
+        fn = fn[:m.start()] + (
+            "D(1)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?31:21); "
+            "fl_logic(c,D(1),32);"
+        ) + fn[m.end():]
+        changed = True
+    elif not count_patched.search(fn):
+        raise ValueError("f_507E 22-column DBRA loop count not found")
+
+    stride_original = re.compile(r"uint32_t\s+d\s*=\s*A\(3\)\s*\+\s*\(int32_t\)\s*88\s*;")
+    stride_patched = re.compile(
+        r"uint32_t\s+d\s*=\s*A\(3\)\s*\+\s*\(int32_t\)\(g_ws_margin>0\?128:88\)\s*;"
+    )
+    m = stride_original.search(fn)
+    if m:
+        fn = fn[:m.start()] + "uint32_t d=A(3)+(int32_t)(g_ws_margin>0?128:88);" + fn[m.end():]
+        changed = True
+    elif not stride_patched.search(fn):
+        raise ValueError("f_507E second-row staging-buffer offset not found")
+
+    size_original = re.compile(
+        r"D\(0\)=\(uint32_t\)\(int32_t\)\(int8_t\)88;\s*fl_logic\(c,D\(0\),32\);"
+    )
+    size_patched = re.compile(
+        r"D\(0\)=\(g_ws_margin>0\?128u:88u\);\s*fl_logic\(c,D\(0\),32\);"
+    )
+    size_matches = list(size_original.finditer(fn))
+    if len(size_matches) == 2:
+        for m in reversed(size_matches):
+            fn = fn[:m.start()] + "D(0)=(g_ws_margin>0?128u:88u); fl_logic(c,D(0),32);" + fn[m.end():]
+        changed = True
+    elif len(size_matches) == 0 and len(list(size_patched.finditer(fn))) == 2:
+        pass
+    else:
+        raise ValueError("f_507E must contain exactly two row-buffer DMA lengths")
+
+    second_original = re.compile(r"uint32_t\s+e\s*=\s*0xFFFFDD76u\s*;\s*A\(0\)\s*=\s*e\s*;")
+    second_patched = re.compile(
+        r"uint32_t\s+e\s*=\s*0xFFFFDD1Eu\s*\+\s*\(\s*g_ws_margin\s*>\s*0\s*\?\s*128u\s*:\s*88u\s*\)\s*;\s*A\(0\)\s*=\s*e\s*;"
+    )
+    m = second_original.search(fn)
+    if m:
+        fn = fn[:m.start()] + "uint32_t e=0xFFFFDD1Eu+(g_ws_margin>0?128u:88u); A(0)=e;" + fn[m.end():]
+        changed = True
+    elif not second_patched.search(fn):
+        raise ValueError("f_507E second staging-buffer base address not found")
 
     source = source[:start] + fn + source[end:]
     return source, changed
 
 def verify(source: str) -> str | None:
     try:
-        start, end = function_bounds(source, TARGET_SIGNATURE)
-        da_start, da_end = function_bounds(source, "static void f_DAF6(M68K *c)")
+        start, end = function_bounds(source, MAP_SIGNATURE)
+        hstart, hend = function_bounds(source, HSCROLL_SIGNATURE)
+        dstart, dend = function_bounds(source, OLD_HELPER_SIGNATURE)
     except ValueError as exc:
         return str(exc)
+
     if source.count("extern int g_ws_margin;") != 1:
-        return "expected exactly one g_ws_margin declaration"
-    if source.count("extern int md_coop_p2_active;") != 1:
-        return "expected exactly one md_coop_p2_active declaration"
+        return "expected exactly one g_ws_margin declaration in recomp_gen.c"
     fn = source[start:end]
-    if len(list(PATCHED_COORD.finditer(fn))) != 1:
-        return "f_DD0E must contain one P1-only 16-pixel map-cell look-ahead"
-    if MAP_COORD.search(fn):
-        return "native f_DD0E map-coordinate lookup remains unshifted"
-    if "g_ws_margin" in source[da_start:da_end]:
-        return "f_DAF6 HScroll table values must remain unmodified"
+    if not OFFSET_PATCHED.search(fn):
+        return "f_507E map-origin offset is not installed"
+    if not re.search(r"D\(1\)=\(uint32_t\)\(int32_t\)\(int8_t\)\(g_ws_margin>0\?31:21\);", fn):
+        return "f_507E does not select 32 columns for widescreen"
+    if fn.count("D(0)=(g_ws_margin>0?128u:88u);") != 2:
+        return "f_507E must size both row-buffer DMA transfers"
+    if not re.search(r"A\(3\)\+\(int32_t\)\(g_ws_margin>0\?128:88\)", fn):
+        return "f_507E second row buffer does not use the dynamic row stride"
+    if not re.search(r"0xFFFFDD1Eu\+\(g_ws_margin>0\?128u:88u\)", fn):
+        return "f_507E second row buffer base is not moved for widescreen"
+    if "g_ws_margin" in source[hstart:hend]:
+        return "f_DAF6 HScroll values must remain native; renderer applies display-space offset"
+    if "g_ws_margin" in source[dstart:dend] or "md_coop_p2_active" in source[dstart:dend]:
+        return "f_DD0E generic 10-bit helper must remain unmodified"
+    if "extern int md_coop_p2_active;" in source and source.count("md_coop_p2_active") == 1:
+        return "stale md_coop_p2_active declaration remains after obsolete helper removal"
+
+    wide_end = 0xFFDD1E + 128 * 2
+    if wide_end > 0xFFDE4E:
+        return "widescreen row buffers exceed the reserved tilemap staging region"
     return None
 
 def main(argv: list[str]) -> int:
@@ -165,7 +271,7 @@ def main(argv: list[str]) -> int:
         if problem:
             print("ERROR: " + problem, file=sys.stderr)
             return 1
-        print("VDP map streaming OK: f_DD0E preloads both edges; camera/HScroll RAM stays native")
+        print("Genesis background rows OK: full 64-column rows are preloaded in widescreen")
         return 0
     try:
         updated, changed = transform(source)
@@ -178,9 +284,9 @@ def main(argv: list[str]) -> int:
         return 1
     if changed:
         path.write_text(updated, encoding="utf-8", newline="\n")
-        print("Installed symmetric level-map look-ahead in f_DD0E.")
+        print("Installed full-width f_507E background rows for widescreen.")
     else:
-        print("Symmetric level-map look-ahead already installed.")
+        print("Full-width f_507E background rows already installed.")
     return 0
 
 if __name__ == "__main__":
