@@ -56,6 +56,15 @@ class StreamPatchTests(unittest.TestCase):
         self.assertIn("uint32_t v2=RD16(s2);",f)
         self.assertNotIn("g_ws_margin",f)
 
+    def test_legacy_hscroll_migration_does_not_corrupt_following_map_function(self):
+        updated,_=module.transform(SOURCE)
+        start,end=module.function_bounds(updated,"static void f_DD0E(M68K *c)")
+        fn=updated[start:end]
+        self.assertTrue(fn.startswith("static void f_DD0E(M68K *c) {"))
+        self.assertEqual(fn.count("DSET(0,32,r);"),1)
+        tail=updated[end:]
+        self.assertTrue(tail.lstrip().startswith("static void f_OTHER(M68K *c) {"))
+
     def test_other_game_routines_are_not_changed(self):
         updated,_=module.transform(SOURCE)
         other=updated[updated.index("static void f_OTHER"): ]
