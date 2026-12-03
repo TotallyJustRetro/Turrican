@@ -83,16 +83,18 @@ def _insert_declarations(source: str) -> tuple[str, bool]:
 def transform(source: str) -> tuple[str, bool]:
     source, changed = _insert_declarations(source)
 
+    # Undo the earlier HScroll-table offset in f_DAF6, if this source tree
+    # was already patched by an older local build. The renderer applies its
+    # display-space margin itself, so the HScroll table must stay native.
+    da_start, da_end = function_bounds(source, "static void f_DAF6(M68K *c)")
+    da_fn = source[da_start:da_end]
+    da_fn2, legacy_count = LEGACY_HSCROLL.subn("uint32_t v=RD16(s);", da_fn)
+    if legacy_count:
+        source = source[:da_start] + da_fn2 + source[da_end:]
+        changed = True
+
     start, end = function_bounds(source, TARGET_SIGNATURE)
     fn = source[start:end]
-
-    # Undo the earlier HScroll-table offset. The renderer already subtracts
-    # the display margin from screen-space X; shifting these values as well
-    # would cancel/double the viewport offset. Keep original HScroll values.
-    fn2, legacy_count = LEGACY_HSCROLL.subn("uint32_t v=RD16(s);", fn)
-    if legacy_count:
-        fn = fn2
-        changed = True
 
     if "md_coop_p2_active" not in fn:
         raise ValueError("f_DD0E does not reference the P2 execution guard")
