@@ -186,6 +186,20 @@ def patch_harness(path: Path) -> bool:
         source = source[:match.end()] + "\n" + TRACE_HELPER + source[match.end():]
         changed = True
 
+
+    # Create the trace from the host emulator boot path, not only from a
+    # generated 68000 function. md_boot is reached when the host starts the ROM.
+    boot_signature = "void md_boot(void)"
+    boot_start, boot_end = function_bounds(source, boot_signature)
+    boot_fn = source[boot_start:boot_end]
+    boot_call = "md_ws_stream_trace(0x0200u,0,0,0,0,0,0,0,0,0);"
+    if boot_call not in boot_fn:
+        if boot_fn.count("sound_init();") != 1:
+            raise ValueError("md_boot sound_init insertion point not found uniquely")
+        boot_fn = boot_fn.replace("sound_init();", "sound_init(); " + boot_call, 1)
+        source = source[:boot_start] + boot_fn + source[boot_end:]
+        changed = True
+
     if changed:
         path.write_text(source, encoding="utf-8", newline="\n")
     return changed
@@ -239,6 +253,10 @@ def verify(root: Path) -> str | None:
             return "trace helper must not use TEMP; output belongs beside MegaTurrican.exe"
         if "SDL_ShowSimpleMessageBox" not in harness:
             return "trace helper must visibly report file-creation failures"
+        boot_start, boot_end = function_bounds(harness, "void md_boot(void)")
+        boot_fn = harness[boot_start:boot_end]
+        if boot_fn.count("md_ws_stream_trace(0x0200u,0,0,0,0,0,0,0,0,0);") != 1:
+            return "md_boot must create the stream trace from the host startup path"
         if recomp.count("extern void md_ws_stream_trace(") != 1:
             return "expected one trace helper declaration in recomp_gen.c"
         expected = [
