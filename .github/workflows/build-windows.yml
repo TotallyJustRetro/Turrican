@@ -291,7 +291,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Genesis stream trace verification failed.' }
           python -m unittest discover -s tests -p test_genesis_widescreen_stream_trace.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Genesis stream trace regression tests failed.' }
-          Write-Host 'The game will write MegaTurrican-ws-stream-trace.txt with source strides and buffer pointers.'
+          Write-Host 'After launch, stream diagnostics will be written to %TEMP%\\MegaTurrican-ws-stream-trace.txt.'
 
       - name: Protect P1-owned camera from P2 shared-RAM writes
         shell: pwsh
