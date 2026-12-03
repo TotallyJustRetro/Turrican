@@ -270,7 +270,11 @@ class GenesisWidescreenBaselineTests(unittest.TestCase):
             self.assertIn("void md_ws_begin_frame(void)",s)
             frame=s[s.index("void md_frame_hook(void)"):]
             input_at=frame.index("native_menu_resume_guard=0;")
-            update_positions=[m.start() for m in __import__("re").finditer(r"ws_update\\(\\);",frame)]
+            update_marker="ws_update();"
+            first_update=frame.index(update_marker)
+            second_update=frame.index(update_marker,first_update+len(update_marker))
+            update_positions=[first_update,second_update]
+            self.assertEqual(frame.count(update_marker),2)
             self.assertEqual(len(update_positions),2)  # resize path + render path
             self.assertLess(update_positions[0],input_at)
             post_input=[pos for pos in update_positions if pos>input_at]
