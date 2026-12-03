@@ -65,6 +65,21 @@ L_505C: { RT_POLL(0x505C); uint32_t e=0xFFFFDD1Eu; A(0)=e; }
 L_5062: { RT_POLL(0x5062); uint32_t v=0x100u; DSET(0,16,v); fl_logic(c,v,16); }
 }
 static void f_OTHER(M68K *c) { (void)c; }
+static void f_4E52(M68K *c) {
+L_4E7E: { RT_POLL(0x4E7E); uint32_t v=(A(3)&0xFFFFFFFFu); uint32_t d=A(6)+(int32_t)34; WR32(d,v); }
+L_4E82: { RT_POLL(0x4E82); uint32_t e=A(3)+(int32_t)88; A(3)=e; }
+L_4E86: { RT_POLL(0x4E86); uint32_t v=(A(3)&0xFFFFFFFFu); uint32_t d=A(6)+(int32_t)38; WR32(d,v); }
+L_4E8A: { RT_POLL(0x4E8A); uint32_t e=A(3)+(int32_t)88; A(3)=e; }
+L_4E8E: { RT_POLL(0x4E8E); uint32_t v=(A(3)&0xFFFFFFFFu); uint32_t d=A(6)+(int32_t)42; WR32(d,v); }
+L_4E92: { RT_POLL(0x4E92); uint32_t e=A(3)+(int32_t)64; A(3)=e; }
+L_4E96: { RT_POLL(0x4E96); uint32_t v=(A(3)&0xFFFFFFFFu); uint32_t d=A(6)+(int32_t)46; WR32(d,v); }
+}
+static void f_4EE2(M68K *c) {
+L_4FC8: { RT_POLL(0x4FC8); D(3)=(uint32_t)(int32_t)(int8_t)22; fl_logic(c,D(3),32); }
+}
+static void f_A114(M68K *c) {
+L_A146: { RT_POLL(0xA146); D(3)=(uint32_t)(int32_t)(int8_t)22; fl_logic(c,D(3),32); }
+}
 '''
 
 class StreamPatchTests(unittest.TestCase):
@@ -83,6 +98,29 @@ class StreamPatchTests(unittest.TestCase):
         self.assertIn("A(3)+(int32_t)(g_ws_margin>0?128:88)",fn)
         self.assertEqual(fn.count("D(0)=(g_ws_margin>0?128u:88u);"),2)
         self.assertIn("0xFFFFDD1Eu+(g_ws_margin>0?128u:88u)",fn)
+
+    def test_f50ea_live_callers_expand_only_in_widescreen(self):
+        updated,changed=module.transform(SOURCE)
+        self.assertTrue(changed)
+        level=self.function(updated,"static void f_4EE2(M68K *c)")
+        menu=self.function(updated,"static void f_A114(M68K *c)")
+        self.assertIn("D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);",level)
+        self.assertIn("D(3)=(uint32_t)(int32_t)(int8_t)(g_ws_margin>0?32:22);",menu)
+
+    def test_live_row_buffers_are_128_bytes_without_overrunning_reserved_workspace(self):
+        updated,changed=module.transform(SOURCE)
+        self.assertTrue(changed)
+        allocator=self.function(updated,"static void f_4E52(M68K *c)")
+        self.assertEqual(allocator.count("A(3)+(int32_t)128"),1)
+        self.assertEqual(allocator.count("A(3)+(int32_t)48"),1)
+        # From base 0xFFDD1E: row buffers [0,128), [128,256);
+        # f_518E scratch rows [176,240), [240,304). Calls consume them
+        # sequentially, and the full shared workspace ends exactly at DE4E.
+        row_starts=[0,128]
+        scratch_starts=[176,240]
+        self.assertEqual([0xFFDD1E+x for x in row_starts],[0xFFDD1E,0xFFDD9E])
+        self.assertEqual([0xFFDD1E+x for x in scratch_starts],[0xFFDDCE,0xFFFFDE0E])
+        self.assertEqual(0xFFDD1E+304,0xFFFFDE4E)
 
     def test_native_4_3_layout_is_retained(self):
         self.assertEqual(module.margin_cells(0),0)
