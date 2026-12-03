@@ -93,10 +93,12 @@ def patch_harness(path: Path) -> bool:
         if "MegaTurrican-ws-stream-trace.txt" not in source:
             raise ValueError("unexpected existing md_ws_stream_trace implementation")
         return False
-    anchor = "int g_ws_margin = 0;"
-    if source.count(anchor) != 1:
-        raise ValueError("harness g_ws_margin definition not found uniquely")
-    source = source.replace(anchor, anchor + "\n" + TRACE_HELPER, 1)
+    anchor = re.compile(r"\\bint\\s+g_ws_margin\\s*=\\s*0\\s*;")
+    matches = list(anchor.finditer(source))
+    if len(matches) != 1:
+        raise ValueError(f"harness g_ws_margin definition not found uniquely (found {len(matches)})")
+    match = matches[0]
+    source = source[:match.end()] + "\\n" + TRACE_HELPER + source[match.end():]
     path.write_text(source, encoding="utf-8", newline="\n")
     return True
 
