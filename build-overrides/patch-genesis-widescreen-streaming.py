@@ -48,10 +48,11 @@ LEGACY_HSCROLL = re.compile(
 )
 
 OFFSET_PATCHED = re.compile(
-    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*\{\s*"
-    r"uint32_t\s+map_margin\s*=\s*\(\s*\(uint32_t\)g_ws_margin\s*\+\s*15u\s*\)\s*/\s*16u\s*;\s*"
-    r"DSET\(0,\s*16,\s*\(\s*\(D\(0\)\s*&\s*0xFFFFu\s*\)\s*-\s*map_margin\s*\)\s*&\s*0xFFFFu\s*\)\s*;\s*"
-    r"\}\s*D\(0\)=\(uint32_t\)\(int32_t\)\(int16_t\)D\(0\);\s*fl_logic\(c,D\(0\),32\);"
+    r"L_5080:\\s*\\{\\s*RT_POLL\\(0x5080\\);\\s*"
+    r"DSET\\(0,16,op_shift\\(c,0,0,D\\(0\\)&0xFFFFu,4,16\\)\\);\\s*"
+    r"if\\s*\\(\\s*g_ws_margin\\s*>\\s*0\\s*\\)\\s*\\{\\s*"
+    r"uint32_t\\s+map_margin\\s*=\\s*\\(\\s*\\(uint32_t\\)g_ws_margin\\s*\\+\\s*15u\\s*\\)\\s*/\\s*16u\\s*;\\s*"
+    r"DSET\\(0,16,\\(\\(D\\(0\\)&0xFFFFu\\)-map_margin\\)&0xFFFFu\\);\\s*\\}"
 )
 
 def function_bounds(source: str, signature: str) -> tuple[int, int]:
@@ -248,24 +249,21 @@ def transform(source: str) -> tuple[str, bool]:
     fn = source[start:end]
 
     offset_original = re.compile(
-        r"(L_507E:\s*\{\s*RT_POLL\(0x507E\);\s*)"
-        r"D\(0\)=\(uint32_t\)\(int32_t\)\(int16_t\)D\(0\);\s*"
-        r"fl_logic\(c,D\(0\),32\);"
+        r"(L_5080:\\s*\\{\\s*RT_POLL\\(0x5080\\);\\s*"
+        r"DSET\\(0,16,op_shift\\(c,0,0,D\\(0\\)&0xFFFFu,4,16\\)\\);)"
+    )
+    offset_patched = (
+        "if(g_ws_margin>0) { "
+        "uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u; "
+        "DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu); "
+        "}"
     )
     m = offset_original.search(fn)
-    if m:
-        replacement = (
-            m.group(1)
-            + "if(g_ws_margin>0) { "
-            "uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u; "
-            "DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu); "
-            "} "
-            "D(0)=(uint32_t)(int32_t)(int16_t)D(0); fl_logic(c,D(0),32);"
-        )
-        fn = fn[:m.start()] + replacement + fn[m.end():]
+    if m and fn.count(offset_patched) == 0:
+        fn = fn[:m.end()] + " " + offset_patched + fn[m.end():]
         changed = True
-    elif not OFFSET_PATCHED.search(fn):
-        raise ValueError("f_507E horizontal map-origin setup not found")
+    elif fn.count(offset_patched) != 1 or not OFFSET_PATCHED.search(fn):
+        raise ValueError("f_507E must subtract the widescreen margin after converting to 16-pixel map cells")
 
     count_original = re.compile(
         r"D\(1\)=\(uint32_t\)\(int32_t\)\(int8_t\)21;\s*fl_logic\(c,D\(1\),32\);"
@@ -345,7 +343,7 @@ def verify(source: str) -> str | None:
         return "expected exactly one g_ws_margin declaration in recomp_gen.c"
     fn = source[start:end]
     if not OFFSET_PATCHED.search(fn):
-        return "f_507E map-origin offset is not installed"
+        return "f_507E must subtract the widescreen margin after converting to 16-pixel map cells"
     if not re.search(r"D\(1\)=\(uint32_t\)\(int32_t\)\(int8_t\)\(g_ws_margin>0\?31:21\);", fn):
         return "f_507E does not select 32 columns for widescreen"
     if fn.count("D(0)=(g_ws_margin>0?128u:88u);") != 2:
