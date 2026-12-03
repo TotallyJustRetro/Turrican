@@ -48,11 +48,11 @@ LEGACY_HSCROLL = re.compile(
 )
 
 OFFSET_PATCHED = re.compile(
-    r"L_5080:\\s*\\{\\s*RT_POLL\\(0x5080\\);\\s*"
-    r"DSET\\(0,16,op_shift\\(c,0,0,D\\(0\\)&0xFFFFu,4,16\\)\\);\\s*"
-    r"if\\s*\\(\\s*g_ws_margin\\s*>\\s*0\\s*\\)\\s*\\{\\s*"
-    r"uint32_t\\s+map_margin\\s*=\\s*\\(\\s*\\(uint32_t\\)g_ws_margin\\s*\\+\\s*15u\\s*\\)\\s*/\\s*16u\\s*;\\s*"
-    r"DSET\\(0,16,\\(\\(D\\(0\\)&0xFFFFu\\)-map_margin\\)&0xFFFFu\\);\\s*\\}"
+    r"L_5080:\s*\{\s*RT_POLL\(0x5080\);\s*"
+    r"DSET\(0,16,op_shift\(c,0,0,D\(0\)&0xFFFFu,4,16\)\);\s*"
+    r"if\s*\(\s*g_ws_margin\s*>\s*0\s*\)\s*\{\s*"
+    r"uint32_t\s+map_margin\s*=\s*\(\s*\(uint32_t\)g_ws_margin\s*\+\s*15u\s*\)\s*/\s*16u\s*;\s*"
+    r"DSET\(0,16,\(\(D\(0\)&0xFFFFu\)-map_margin\)&0xFFFFu\);\s*\}"
 )
 
 def function_bounds(source: str, signature: str) -> tuple[int, int]:
@@ -249,8 +249,8 @@ def transform(source: str) -> tuple[str, bool]:
     fn = source[start:end]
 
     offset_original = re.compile(
-        r"(L_5080:\\s*\\{\\s*RT_POLL\\(0x5080\\);\\s*"
-        r"DSET\\(0,16,op_shift\\(c,0,0,D\\(0\\)&0xFFFFu,4,16\\)\\);)"
+        r"(L_5080:\s*\{\s*RT_POLL\(0x5080\);\s*"
+        r"DSET\(0,16,op_shift\(c,0,0,D\(0\)&0xFFFFu,4,16\)\);)"
     )
     offset_patched = (
         "if(g_ws_margin>0) { "
