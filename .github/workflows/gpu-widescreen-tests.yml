@@ -12,6 +12,8 @@ on:
       - "tests/test_genesis_widescreen_baseline.py"
       - "build-overrides/patch-genesis-widescreen-streaming.py"
       - "tests/test_genesis_widescreen_streaming.py"
+      - "build-overrides/patch-genesis-widescreen-stream-trace.py"
+      - "tests/test_genesis_widescreen_stream_trace.py"
   pull_request:
     branches: [feature/gpu-renderer-verify]
     paths:
