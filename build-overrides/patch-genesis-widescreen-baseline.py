@@ -402,18 +402,18 @@ def patch_title_start_activation(source: str) -> tuple[str, bool]:
         raise ValueError("title keyboard START confirmation hook not found")
 
     controller_break = re.compile(
-        r"(?m)^(?P<break_indent>[ \t]*)break;\\n"
-        r"(?P<close_indent>[ \t]*)\\}\\n"
-        r"(?P<if_indent>[ \t]*)if\\(e\\.cbutton\\.button==SDL_CONTROLLER_BUTTON_B\\s*&&"
+        r"(?m)^(?P<break_indent>[ \t]*)break;\n"
+        r"(?P<close_indent>[ \t]*)\}\n"
+        r"(?P<if_indent>[ \t]*)if\(e\.cbutton\.button==SDL_CONTROLLER_BUTTON_B\s*&&"
     )
     matches = list(controller_break.finditer(source))
     if len(matches) == 1:
         match = matches[0]
         replacement = (
             match.group("break_indent")
-            + "if(native_title_menu_selection==0) ws_title_start_pending=1;\\n"
-            + match.group("break_indent") + "break;\\n"
-            + match.group("close_indent") + "}\\n"
+            + "if(native_title_menu_selection==0) ws_title_start_pending=1;\n"
+            + match.group("break_indent") + "break;\n"
+            + match.group("close_indent") + "}\n"
             + match.group("if_indent") + "if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B &&"
         )
         source = source[:match.start()] + replacement + source[match.end():]
