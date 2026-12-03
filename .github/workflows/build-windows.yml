@@ -12,6 +12,13 @@ on:
           - "3"
           - "4"
         default: "3"
+  pull_request:
+    branches: [feature/gpu-renderer-verify]
+    paths:
+      - '.github/workflows/build-windows.yml'
+      - 'build-overrides/**'
+      - 'tests/**'
+      - 'MegaTurrican_Windows_Build_Kit.zip.enc'
   push:
     branches: [main, fix/genesis-controller-port-bits, feature/remember-rom-location, feature/audio-settings-and-icon, fix/quit-to-title-build210, fix/persist-game-options-and-gameplay-pause, fix/portable-settings-and-gameplay-pause, feature/imgui-level-builder-foundation, feature/level-builder-standalone-game-screen, feature/level-builder-maker-ui-vdp, feature/native-two-player-entity-refactor, feature/scalable-local-coop-slots, feature/gpu-renderer-verify, feature/genesis-gpu-widescreen-coop]
     paths:
