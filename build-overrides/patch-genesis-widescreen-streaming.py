@@ -54,7 +54,7 @@ def transform(source: str) -> tuple[str,bool]:
     for address,replacement in HOOKS.items():
         plain_read = re.compile(
             rf"uint32_t\s+s\s*=\s*{re.escape(address)}\s*;\s*"
-            r"uint32_t\s+v\s*=\s*RD16\(s\)\s*;"
+            r"uint32_t\s+v\s*=\s*RD16\(s\)\s*;(?!\s*if\s*\(\s*!md_coop_p2_active\s*\))"
         )
         matches=list(plain_read.finditer(fn))
         if len(matches)==1:
