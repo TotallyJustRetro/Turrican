@@ -13,6 +13,8 @@ HARNESS=r'''#include "m68k_rt.h"
 static long frame=0;
 int g_ws_margin=0;
 uint8_t bus_rd8(uint32_t a);
+static void sound_init(void) {}
+void md_boot(void) { sound_init(); }
 '''
 
 RECOMP=r'''#include "m68k_rt.h"
@@ -49,6 +51,7 @@ class WidescreenStreamTraceTests(unittest.TestCase):
             self.assertIn("MegaTurrican-ws-stream-trace.txt",h)
             self.assertIn("SDL_GetBasePath()",h)
             self.assertIn("SDL_ShowSimpleMessageBox",h)
+            self.assertIn("md_ws_stream_trace(0x0200u,0,0,0,0,0,0,0,0,0);",h)
             self.assertNotIn('getenv("TEMP")',h)
             self.assertIn("BUF34=",h)
             self.assertIn("SRC[0:%u]",h)
