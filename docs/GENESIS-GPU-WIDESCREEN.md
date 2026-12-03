@@ -19,6 +19,12 @@ The corrected feature is a coordinated change across three layers:
 
 The Windows test package sets `aspect=3` (WIDESCREEN). Intro logos, title screens and title/menu scenes stay in their original centered 4:3 composition. The expanded margin latches on only after the gameplay HUD is detected; the title/intro presentation uses 4:3 until then. The margin is applied at the next VDP frame boundary so row pitch and texture size remain synchronized. The default window opens at 960×720 (4:3), which produces zero extra margin; resize wider than 4:3 or use fullscreen on a widescreen display to reveal the extra level area. GPU mode remains **OFF by default** and can be enabled separately for testing.
 
+## Runtime edge-loading diagnosis
+
+The full-width `f_507E` initialization uploader alone did not fix the user's left/right edge loading report. The live row-update routines `f_50EA` and `f_518E` also consume width/count parameters and caller-owned scratch buffers. Do not increase their row widths until their actual runtime `D2` source stride, `D3` count and buffer pointers are confirmed; `f_50EA` writes longword rows while `f_518E` uses a separate smaller buffer pair.
+
+A read-only diagnostic patch logs these values and the start of the source row to `MegaTurrican-ws-stream-trace.txt` beside the running executable. This build is for measurement only, not a final visual fix.
+
 ## Build order
 
 Co-op runtime → expanded widescreen baseline → full-width `f_507E` background rows → P2-only shared-camera guard → base Genesis GPU VDP renderer → expanded GPU renderer. In widescreen, `f_507E` shifts only its local map X origin by `ceil(g_ws_margin / 16)` cells, changes its DBRA loop from 22 to 32 entries, expands both staging buffers from 88 to 128 bytes, and leaves the CPU camera/HScroll values unchanged. The two 128-byte buffers occupy `$FFDD1E-$FFDE1D`, before the next scratch block at `$FFDE4E`. The sprite atlas remains disabled due to the known P2-only generation-selection regression.
