@@ -74,9 +74,11 @@ class WidescreenStreamTraceTests(unittest.TestCase):
                 module.patch_recomp(root/"recomp_gen.c")
 
     def test_trace_is_guarded_to_known_sites_and_bounded(self):
-        self.assertIn("if (counts[slot] >= limit) return;",module.TRACE_HELPER)
+        self.assertIn("counts[slot][wide] >= limit",module.TRACE_HELPER)
         self.assertIn("site == 0x50EAu",module.TRACE_HELPER)
         self.assertIn("site == 0x518Eu",module.TRACE_HELPER)
+        self.assertIn('getenv("TEMP")',module.TRACE_HELPER)
+        self.assertIn('wide ? "widescreen" : "native"',module.TRACE_HELPER)
         self.assertIn("fflush(trace_file)",module.TRACE_HELPER)
 
 if __name__=="__main__":
