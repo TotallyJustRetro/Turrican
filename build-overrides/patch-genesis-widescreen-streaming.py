@@ -44,7 +44,7 @@ def transform(source: str) -> tuple[str,bool]:
         if not include_positions:
             raise ValueError("recomp_gen.c include section not found")
         at = include_positions[-1] + 1
-        lines[at:at] = ["\\n", *[line + "\\n" for line in declarations]]
+        lines[at:at] = ["\n"] + [line + "\n" for line in declarations]
         source = "".join(lines)
     if source.count("extern int g_ws_margin;") != 1 or source.count("extern int md_coop_p2_active;") != 1:
         raise ValueError("duplicate widescreen/co-op declarations in recomp_gen.c")
@@ -53,8 +53,8 @@ def transform(source: str) -> tuple[str,bool]:
     fn=source[start:end]
     for address,replacement in HOOKS.items():
         plain_read = re.compile(
-            rf"uint32_t\\s+s\\s*=\\s*{re.escape(address)}\\s*;\\s*"
-            r"uint32_t\\s+v\\s*=\\s*RD16\\(s\\)\\s*;"
+            rf"uint32_t\s+s\s*=\s*{re.escape(address)}\s*;\s*"
+            r"uint32_t\s+v\s*=\s*RD16\(s\)\s*;"
         )
         matches=list(plain_read.finditer(fn))
         if len(matches)==1:
@@ -65,10 +65,10 @@ def transform(source: str) -> tuple[str,bool]:
             changed=True
         elif len(matches)==0:
             expected = re.compile(
-                rf"uint32_t\\s+s\\s*=\\s*{re.escape(address)}\\s*;\\s*"
-                r"uint32_t\\s+v\\s*=\\s*RD16\\(s\\)\\s*;\\s*"
-                r"if\\s*\\(\\s*!\\s*md_coop_p2_active\\s*\\)\\s*"
-                r"v\\s*=\\s*\\(\\s*v\\s*-\\s*\\(uint32_t\\)g_ws_margin\\s*\\)\\s*&\\s*0xFFFFu\\s*;"
+                rf"uint32_t\s+s\s*=\s*{re.escape(address)}\s*;\s*"
+                r"uint32_t\s+v\s*=\s*RD16\(s\)\s*;\s*"
+                r"if\s*\(\s*!md_coop_p2_active\s*\)\s*"
+                r"v\s*=\s*\(\s*v\s*-\s*\(uint32_t\)g_ws_margin\s*\)\s*&\s*0xFFFFu\s*;"
             )
             if not expected.search(fn):
                 raise ValueError(f"{address} P1-only map-stream read anchor missing or already altered unexpectedly")
@@ -87,16 +87,17 @@ def verify(source: str) -> str | None:
     except ValueError as exc:
         return str(exc)
     fn=source[start:end]
-    for address in HOOKS:
-        if fn.count(address)!=1:
-            return f"expected exactly one {address} use inside f_DAF6"
-    p1_adjustments = re.findall(
-        r"if\\s*\\(\\s*!\\s*md_coop_p2_active\\s*\\)\\s*"
-        r"v\\s*=\\s*\\(\\s*v\\s*-\\s*\\(uint32_t\\)g_ws_margin\\s*\\)\\s*&\\s*0xFFFFu\\s*;",
-        fn
+    p1_adjustment = re.compile(
+        r"uint32_t\s+s\s*=\s*(0xFFFFBC94u|0xFFFFBC96u)\s*;\s*"
+        r"uint32_t\s+v\s*=\s*RD16\(s\)\s*;\s*"
+        r"if\s*\(\s*!md_coop_p2_active\s*\)\s*"
+        r"v\s*=\s*\(\s*v\s*-\s*\(uint32_t\)g_ws_margin\s*\)\s*&\s*0xFFFFu\s*;"
     )
-    if len(p1_adjustments)!=2:
+    matches=list(p1_adjustment.finditer(fn))
+    if len(matches)!=2:
         return "both map-stream reads must apply margin only during P1 execution"
+    if {m.group(1) for m in matches} != set(HOOKS):
+        return "P1-only map-stream adjustment must cover both native camera addresses"
     # Writes to these words elsewhere in the game remain legitimate. Only the
     # local values read by f_DAF6 are adjusted by this patch.
     return None
