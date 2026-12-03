@@ -1,6 +1,5 @@
 import importlib.util
 import pathlib
-import tempfile
 import unittest
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -10,71 +9,142 @@ module=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 SOURCE=r'''#include "m68k_rt.h"
-static int g_dummy;
-extern void noop(void);
 static void f_DAF6(M68K *c);
 static void f_DD0E(M68K *c);
+static void f_507E(M68K *c);
 static void f_DAF6(M68K *c) {
-  uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s); if(!md_coop_p2_active) v=(v - (uint32_t)g_ws_margin) & 0xFFFFu;
-  uint32_t s2=0xFFFFBC96u; uint32_t v2=RD16(s2); if(!md_coop_p2_active) v2=(v2 - (uint32_t)g_ws_margin) & 0xFFFFu;
+  uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s);
 }
 static void f_DD0E(M68K *c) {
 L_DD0E: { RT_POLL(0xDD0E); uint32_t v=(D(0)&0xFFFFFFFFu); uint32_t r=((v&0x3FFu)&0xFFFFFFFFu); fl_logic(c,r,32); DSET(0,32,r); }
-L_DD14: { RT_POLL(0xDD14); DSET(0,16,op_shift(c,0,0,D(0)&0xFFFFu,4,16)); }
-L_DD20: { RT_POLL(0xDD20); /* source map pointer is derived from local D0 */ }
-L_DD7A: { RT_POLL(0xDD7A); { f_6DE(c); return; } }
 }
-static void f_OTHER(M68K *c) {
- uint32_t v=(D(0)&0xFFFFFFFFu); uint32_t r=((v&0x3FFu)&0xFFFFFFFFu); fl_logic(c,r,32); DSET(0,32,r);
+static void f_507E(M68K *c) {
+  goto L_507E;
+L_501E: { RT_POLL(0x501E); uint32_t v=0x200u; DSET(4,16,v); fl_logic(c,v,16); }
+L_5022: { RT_POLL(0x5022); uint32_t v=(D(4)&0xFFFFu); DSET(5,16,v); fl_logic(c,v,16); }
+L_5024: { RT_POLL(0x5024); uint32_t x_=op_sub(c,(D(0)&0xFFFFu),D(4),16); DSET(4,16,x_); }
+L_5026: { RT_POLL(0x5026); uint32_t x_=op_sub(c,(D(2)&0xFFFFu),D(5),16); DSET(5,16,x_); }
+L_5028: { RT_POLL(0x5028); uint32_t v=(D(4)&0xFFFFu); uint32_t d=0xFFFFBC94u; WR16(d,v); fl_logic(c,v,16); }
+L_5030: { RT_POLL(0x5030); uint32_t v=(D(5)&0xFFFFu); uint32_t d=0xFFFFBC96u; WR16(d,v); fl_logic(c,v,16); }
+L_507E: { RT_POLL(0x507E); D(0)=(uint32_t)(int32_t)(int16_t)D(0); fl_logic(c,D(0),32); }
+L_5080: { RT_POLL(0x5080); DSET(0,16,op_shift(c,0,0,D(0)&0xFFFFu,4,16)); }
+L_5082: { RT_POLL(0x5082); DSET(1,16,op_shift(c,0,0,D(1)&0xFFFFu,4,16)); }
+L_5084: { RT_POLL(0x5084); D(1)=(uint32_t)((int32_t)(int16_t)D(1)*(int32_t)(int16_t)(D(2)&0xFFFFu)); fl_logic(c,D(1),32); }
+L_5086: { RT_POLL(0x5086); uint32_t x_=op_add(c,(D(1)&0xFFFFFFFFu),D(0),32); DSET(0,32,x_); }
+L_5088: { RT_POLL(0x5088); uint32_t v=(D(0)&0xFFFFFFFFu); A(0)+=v; }
+L_508A: { RT_POLL(0x508A); D(0)=(uint32_t)(int32_t)(int8_t)15; fl_logic(c,D(0),32); }
+L_508C: { RT_POLL(0x508C); uint32_t e=0xFFFFDD1Eu; A(3)=e; }
+L_5090: { RT_POLL(0x5090); uint32_t v=(A(0)&0xFFFFFFFFu); A(4)=v; }
+L_5092: { RT_POLL(0x5092); D(1)=(uint32_t)(int32_t)(int8_t)21; fl_logic(c,D(1),32); }
+L_5094: { RT_POLL(0x5094); D(3)=(uint32_t)(int32_t)(int8_t)0; fl_logic(c,D(3),32); }
+L_5096: { RT_POLL(0x5096); uint32_t s=A(4); A(4)+=1; uint32_t v=RD8(s); DSET(3,8,v); fl_logic(c,v,8); }
+L_5098: { RT_POLL(0x5098); DSET(3,16,op_shift(c,0,1,D(3)&0xFFFFu,3,16)); }
+L_509A: { RT_POLL(0x509A); uint32_t s=A(1)+(int32_t)4+(int32_t)(int16_t)D(3); uint32_t v=RD32(s); uint32_t d=A(3)+(int32_t)88; WR32(d,v); fl_logic(c,v,32); }
+L_50A0: { RT_POLL(0x50A0); uint32_t s=A(1)+(int32_t)0+(int32_t)(int16_t)D(3); uint32_t v=RD32(s); uint32_t d=A(3); A(3)+=4; WR32(d,v); fl_logic(c,v,32); }
+L_50A4: { RT_POLL(0x50A4); if(!cond(c,1)){ int16_t t=(int16_t)D(1)-1; DSET(1,16,t); if(t!=-1) goto L_5094; } }
+L_50A8: { RT_POLL(0x50A8); uint32_t v=(uint32_t)(int32_t)(int16_t)(D(2)&0xFFFFu); A(0)+=v; }
+L_50AA: { RT_POLL(0x50AA); movem_pre(c,7,0xA0C0,4); }
+L_50AE: { RT_POLL(0x50AE); uint32_t e=0xFFFFDD1Eu; A(0)=e; }
+L_50B2: { RT_POLL(0x50B2); uint32_t v=(A(2)&0xFFFFFFFFu); A(1)=v; }
+L_50B4: { RT_POLL(0x50B4); D(0)=(uint32_t)(int32_t)(int8_t)88; fl_logic(c,D(0),32); }
+L_50B6: { RT_POLL(0x50B6); D(1)=(uint32_t)(int32_t)(int8_t)2; fl_logic(c,D(1),32); }
+L_50B8: { RT_POLL(0x50B8); f_6DE(c); }
+L_50BC: { RT_POLL(0x50BC); uint32_t e=A(2)+(int32_t)128; A(2)=e; }
+L_50C0: { RT_POLL(0x50C0); uint32_t e=0xFFFFDD76u; A(0)=e; }
+L_50C4: { RT_POLL(0x50C4); uint32_t v=(A(2)&0xFFFFFFFFu); A(1)=v; }
+L_50C6: { RT_POLL(0x50C6); D(0)=(uint32_t)(int32_t)(int8_t)88; fl_logic(c,D(0),32); }
+L_50C8: { RT_POLL(0x50C8); D(1)=(uint32_t)(int32_t)(int8_t)2; fl_logic(c,D(1),32); }
+L_50CA: { RT_POLL(0x50CA); f_6DE(c); }
+L_50CE: { RT_POLL(0x50CE); uint32_t e=A(2)+(int32_t)128; A(2)=e; }
+L_50D2: { RT_POLL(0x50D2); f_546(c); }
+L_50D6: { RT_POLL(0x50D6); movem_post(c,7,0x305,4); }
+L_50DA: { RT_POLL(0x50DA); if(!cond(c,1)){ int16_t t=(int16_t)D(0)-1; DSET(0,16,t); if(t!=-1) goto L_508C; } }
 }
+static void f_911A(M68K *c) {
+L_505C: { RT_POLL(0x505C); uint32_t e=0xFFFFDD1Eu; A(0)=e; }
+L_5062: { RT_POLL(0x5062); uint32_t v=0x100u; DSET(0,16,v); fl_logic(c,v,16); }
+}
+static void f_OTHER(M68K *c) { (void)c; }
 '''
 
 class StreamPatchTests(unittest.TestCase):
-    def test_offsets_level_map_origin_only_during_p1_execution(self):
+    def function(self, source, signature):
+        start,end=module.function_bounds(source,signature)
+        return source[start:end]
+
+    def test_actual_level_builder_uses_full_64_tile_rows_in_widescreen(self):
         updated,changed=module.transform(SOURCE)
         self.assertTrue(changed)
         self.assertIsNone(module.verify(updated))
-        fn=updated[updated.index("static void f_DD0E(M68K *c) {"):updated.index("\n}\n",updated.index("static void f_DD0E(M68K *c) {"))+2]
-        self.assertIn("uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u;",fn)
-        self.assertIn("if(!md_coop_p2_active && g_ws_margin>0)",fn)
-        self.assertIn("r=(r-map_margin)&0x3FFu;",fn)
-        self.assertIn("DSET(0,32,r);",fn)
+        fn=self.function(updated,"static void f_507E(M68K *c)")
+        self.assertIn("map_margin=((uint32_t)g_ws_margin+15u)/16u;",fn)
+        self.assertIn("DSET(0,16,((D(0)&0xFFFFu)-map_margin)&0xFFFFu);",fn)
+        self.assertIn("(g_ws_margin>0?31:21)",fn)
+        self.assertIn("A(3)+(int32_t)(g_ws_margin>0?128:88)",fn)
+        self.assertEqual(fn.count("D(0)=(g_ws_margin>0?128u:88u);"),2)
+        self.assertIn("0xFFFFDD1Eu+(g_ws_margin>0?128u:88u)",fn)
 
-    def test_both_sides_get_a_symmetric_margin(self):
-        # The D0 source coordinate is the left origin for the full map region.
-        # Moving this local origin left by ceil(margin/16) cells leaves the
-        # expanded viewport's right edge inside the same prebuilt map region.
-        self.assertEqual(module.margin_cells(80),5)
-        self.assertEqual(module.margin_cells(112),7)
+    def test_native_4_3_layout_is_retained(self):
         self.assertEqual(module.margin_cells(0),0)
-        self.assertEqual(module.margin_cells(81),6)
+        self.assertEqual(module.row_bytes(0),88)
+        self.assertEqual(module.margin_cells(80),5)
+        self.assertEqual(module.row_bytes(80),128)
+        self.assertEqual(module.margin_cells(112),7)
+        self.assertEqual(module.row_bytes(112),128)
 
-    def test_hscroll_table_values_are_not_shifted(self):
+    def test_two_widescreen_staging_rows_fit_reserved_workspace(self):
+        start=0xFFDD1E
+        end=start+2*module.row_bytes(80)
+        next_workspace=0xFFDE4E
+        self.assertEqual(end,0xFFDE1E)
+        self.assertLessEqual(end,next_workspace)
+        self.assertEqual(next_workspace-end,0x30)
+
+    def test_removes_obsolete_generic_dd0e_hook(self):
+        source=SOURCE.replace(
+            "uint32_t v=(D(0)&0xFFFFFFFFu); uint32_t r=((v&0x3FFu)&0xFFFFFFFFu);",
+            "uint32_t v=(D(0)&0xFFFFFFFFu); uint32_t r=(v&0x3FFu); if(!md_coop_p2_active && g_ws_margin>0) { uint32_t map_margin=((uint32_t)g_ws_margin+15u)/16u; r=(r-map_margin)&0x3FFu; }"
+        ).replace(
+            "static void f_DD0E(M68K *c) {",
+            "extern int md_coop_p2_active;\\nstatic void f_DD0E(M68K *c) {"
+        )
+        updated,changed=module.transform(source)
+        self.assertTrue(changed)
+        fn=self.function(updated,"static void f_DD0E(M68K *c)")
+        self.assertNotIn("g_ws_margin",fn)
+        self.assertNotIn("md_coop_p2_active",fn)
+        self.assertIn("uint32_t r=((v&0x3FFu)&0xFFFFFFFFu)",fn)
+        self.assertNotIn("extern int md_coop_p2_active;",updated)
+
+    def test_restores_legacy_hscroll_offset(self):
+        source=SOURCE.replace(
+            "uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s);",
+            "uint32_t s=0xFFFFBC94u; uint32_t v=RD16(s); if(!md_coop_p2_active) v=(v-(uint32_t)g_ws_margin)&0xFFFFu;"
+        ).replace(
+            "static void f_DAF6(M68K *c) {",
+            "extern int md_coop_p2_active;\\nstatic void f_DAF6(M68K *c) {"
+        )
+        updated,changed=module.transform(source)
+        self.assertTrue(changed)
+        fn=self.function(updated,"static void f_DAF6(M68K *c)")
+        self.assertNotIn("g_ws_margin",fn)
+        self.assertIn("uint32_t v=RD16(s);",fn)
+
+    def test_hscroll_and_generic_mask_helpers_stay_native(self):
         updated,_=module.transform(SOURCE)
-        f=updated[updated.index("static void f_DAF6(M68K *c) {"):updated.index("\n}\n",updated.index("static void f_DAF6(M68K *c) {"))+2]
-        self.assertIn("uint32_t v=RD16(s);",f)
-        self.assertIn("uint32_t v2=RD16(s2);",f)
-        self.assertNotIn("g_ws_margin",f)
+        self.assertNotIn("g_ws_margin",self.function(updated,"static void f_DD0E(M68K *c)"))
+        self.assertNotIn("g_ws_margin",self.function(updated,"static void f_DAF6(M68K *c)"))
 
-    def test_legacy_hscroll_migration_does_not_corrupt_following_map_function(self):
+    def test_other_dma_users_of_shared_workspace_are_unchanged(self):
         updated,_=module.transform(SOURCE)
-        start,end=module.function_bounds(updated,"static void f_DD0E(M68K *c)")
-        fn=updated[start:end]
-        self.assertTrue(fn.startswith("static void f_DD0E(M68K *c) {"))
-        self.assertEqual(fn.count("DSET(0,32,r);"),1)
-        tail=updated[end:]
-        self.assertTrue(tail.lstrip().startswith("static void f_OTHER(M68K *c) {"))
+        original=self.function(SOURCE,"static void f_911A(M68K *c)")
+        actual=self.function(updated,"static void f_911A(M68K *c)")
+        self.assertEqual(original,actual)
 
-    def test_other_game_routines_are_not_changed(self):
-        updated,_=module.transform(SOURCE)
-        other=updated[updated.index("static void f_OTHER"): ]
-        self.assertNotIn("g_ws_margin",other)
-        self.assertIn("uint32_t r=((v&0x3FFu)&0xFFFFFFFFu)",other)
-
-    def test_generated_forward_declaration_is_not_counted_as_a_definition(self):
-        source='#include "m68k_rt.h"\nstatic void f_DD0E(M68K *c);\nstatic void f_DD0E(M68K *c) {}\n'
-        start,end=module.function_bounds(source,"static void f_DD0E(M68K *c)")
-        self.assertEqual(source[start:start+len("static void f_DD0E(M68K *c) {")],"static void f_DD0E(M68K *c) {")
+    def test_generated_forward_declaration_is_not_counted_as_definition(self):
+        source='#include "m68k_rt.h"\\nstatic void f_507E(M68K *c);\\nstatic void f_507E(M68K *c) {}\\n'
+        start,end=module.function_bounds(source,"static void f_507E(M68K *c)")
+        self.assertTrue(source[start:].startswith("static void f_507E(M68K *c) {"))
         self.assertEqual(source[end-1],"}")
 
     def test_idempotent(self):
@@ -83,9 +153,10 @@ class StreamPatchTests(unittest.TestCase):
         self.assertFalse(changed)
         self.assertEqual(first,second)
 
-    def test_unknown_source_fails_safely(self):
-        with self.assertRaisesRegex(ValueError,"f_DD0E"):
-            module.transform('#include "m68k_rt.h"\nstatic void f_OTHER(M68K *c) {}\n')
+    def test_missing_real_map_builder_fails_safely(self):
+        source='#include "m68k_rt.h"\\nstatic void f_DD0E(M68K *c) {}\\n'
+        with self.assertRaisesRegex(ValueError,"f_507E"):
+            module.transform(source)
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
