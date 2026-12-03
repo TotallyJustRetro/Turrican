@@ -40,26 +40,41 @@ void md_ws_stream_trace(uint32_t site, uint32_t d0, uint32_t d1,
 
     if (!trace_file) {
         char trace_path[1024];
-        char *base_path = SDL_GetBasePath();
+        const char *portable_dir = getenv("MEGATURRICAN_CONFIG_DIR");
+        char *sdl_base_path = NULL;
+        const char *base_path = portable_dir;
+        const char *separator;
+        size_t base_length;
         int path_length;
 
-        /* SDL_GetBasePath returns the directory containing this game EXE. */
+        /* The launcher runs its bundled native EXE from resources/native.
+           MEGATURRICAN_CONFIG_DIR is the real portable folder beside the
+           launcher EXE; prefer it over SDL_GetBasePath(). Direct launches
+           fall back to the native game's own executable directory. */
+        if (!base_path || !*base_path) {
+            sdl_base_path = SDL_GetBasePath();
+            base_path = sdl_base_path;
+        }
         if (!base_path || !*base_path) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                         "Cannot locate MegaTurrican.exe directory for stream trace: %s",
+                         "Cannot locate the portable game folder for stream trace: %s",
                          SDL_GetError());
             SDL_ShowSimpleMessageBox(
                 SDL_MESSAGEBOX_WARNING,
                 "Mega Turrican stream diagnostics",
-                "Could not locate the folder containing MegaTurrican.exe.",
+                "Could not locate the portable game folder.",
                 NULL);
-            if (base_path) SDL_free(base_path);
+            if (sdl_base_path) SDL_free(sdl_base_path);
             return;
         }
 
+        base_length = strlen(base_path);
+        separator = (base_length && (base_path[base_length - 1] == '/' ||
+                                     base_path[base_length - 1] == '\\')) ? "" : "/";
         path_length = snprintf(trace_path, sizeof(trace_path),
-                               "%sMegaTurrican-ws-stream-trace.txt", base_path);
-        SDL_free(base_path);
+                               "%s%sMegaTurrican-ws-stream-trace.txt",
+                               base_path, separator);
+        if (sdl_base_path) SDL_free(sdl_base_path);
         if (path_length < 0 || (size_t)path_length >= sizeof(trace_path)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                          "Mega Turrican stream trace path is too long.");
@@ -248,7 +263,9 @@ def verify(root: Path) -> str | None:
         if "MegaTurrican-ws-stream-trace.txt" not in harness:
             return "trace helper does not write the expected file"
         if "#include <SDL.h>" not in harness or "SDL_GetBasePath()" not in harness:
-            return "trace helper must resolve the running executable directory with SDL_GetBasePath()"
+            return "trace helper must retain SDL_GetBasePath() as a direct-launch fallback"
+        if 'getenv("MEGATURRICAN_CONFIG_DIR")' not in harness:
+            return "trace helper must prefer the launcher's portable folder over the bundled resources/native directory"
         if 'getenv("TEMP")' in harness:
             return "trace helper must not use TEMP; output belongs beside MegaTurrican.exe"
         if "SDL_ShowSimpleMessageBox" not in harness:
