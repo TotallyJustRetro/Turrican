@@ -18,18 +18,22 @@ HOOKS = {
 }
 
 def function_bounds(source: str, signature: str) -> tuple[int, int]:
-    if source.count(signature) != 1:
-        raise ValueError(f"expected one {signature}, found {source.count(signature)}")
-    start=source.index(signature)
-    brace=source.find("{",start)
-    if brace<0: raise ValueError(f"opening brace missing for {signature}")
-    depth=0
-    for i in range(brace,len(source)):
-        if source[i]=="{": depth+=1
-        elif source[i]=="}":
-            depth-=1
-            if depth==0: return start,i+1
-    raise ValueError(f"unterminated function {signature}")
+    # Generated recomp sources declare each f_XXXX routine before its body.
+    # Match only the definition (signature followed by an opening brace).
+    definition = re.compile(re.escape(signature) + r"\s*\{")
+    matches = list(definition.finditer(source))
+    if len(matches) != 1:
+        raise ValueError(f"expected one definition of {signature}, found {len(matches)}")
+    start = matches[0].start()
+    brace = matches[0].end() - 1
+    depth = 0
+    for i in range(brace, len(source)):
+        if source[i] == "{": depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0: return start, i + 1
+    raise ValueError(f"unterminated function definition {signature}")
+
 
 def transform(source: str) -> tuple[str,bool]:
     declarations = []
