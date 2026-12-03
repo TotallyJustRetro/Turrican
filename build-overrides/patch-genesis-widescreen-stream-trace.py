@@ -42,7 +42,7 @@ def _inject_shared_trace_state(path):
     if any(present):
         raise RuntimeError("Partial Genesis trace-state declarations already exist in harness.c.")
     import re
-    marker = re.search(r"(?m)^\s*static\s+FILE\s*\\*\s*md_ws_trace_open\s*\\(", source)
+    marker = re.search(r"(?m)^\s*static\s+FILE\s*\*\s*md_ws_trace_open\s*\(", source)
     if not marker:
         raise RuntimeError("Could not locate md_ws_trace_open() to install shared trace-state declarations.")
     source = source[:marker.start()] + _SHARED_TRACE_STATE + source[marker.start():]
